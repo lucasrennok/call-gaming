@@ -42,6 +42,26 @@ def pasta_web() -> Path | None:
     return next((p for p in candidatos if (p / "index.html").is_file()), None)
 
 
+def origem_permitida(cabecalhos, hosts: set[str]) -> bool:
+    """Barra pedidos vindos de outros sites (CSRF).
+
+    ``Sec-Fetch-Site`` é preenchido pelo próprio navegador e nenhuma página consegue
+    forjar: se ele diz que o pedido veio de outro site, recusa. ``Origin: null`` só
+    passa quando o navegador confirma que é a mesma página (alguns navegadores mandam
+    null em POST/PUT mesmo sendo da própria página); de iframe sandbox ou de outro
+    site vem com ``Sec-Fetch-Site: cross-site`` e é recusado.
+    """
+    site = cabecalhos.get("sec-fetch-site")
+    if site in ("cross-site", "same-site"):
+        return False
+    origem = cabecalhos.get("origin")
+    if not origem:
+        return True
+    if origem == "null":
+        return site == "same-origin"
+    return urlsplit(origem).netloc in hosts
+
+
 class Segredos(BaseModel):
     """Campo ausente/None = manter; string vazia = apagar."""
     discord_bot_token: str | None = Field(None, max_length=200)
@@ -86,8 +106,7 @@ def criar_app(
     async def protecao(request: Request, call_next):
         if request.headers.get("host", "") not in hosts:
             return JSONResponse({"erro": "host não permitido"}, status_code=403)
-        origem = request.headers.get("origin")
-        if origem and urlsplit(origem).netloc not in hosts:
+        if not origem_permitida(request.headers, hosts):
             return JSONResponse({"erro": "origem não permitida"}, status_code=403)
         caminho = request.url.path
         protegida = caminho.startswith("/api/") and caminho != "/api/sessao"
@@ -96,7 +115,8 @@ def criar_app(
         resposta = await call_next(request)
         resposta.headers["X-Content-Type-Options"] = "nosniff"
         resposta.headers["X-Frame-Options"] = "DENY"
-        resposta.headers["Referrer-Policy"] = "no-referrer"
+        # "no-referrer" faria alguns navegadores (Firefox) mandarem Origin: null nos POST/PUT
+        resposta.headers["Referrer-Policy"] = "same-origin"
         resposta.headers["Content-Security-Policy"] = (
             "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
             "frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
