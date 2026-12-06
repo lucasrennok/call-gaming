@@ -1,0 +1,26 @@
+# segredos: nunca no git
+.env
+.env.*
+*.pem
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+backend/build/
+backend/dist/
+*.spec
+
+# Frontend
+node_modules/
+frontend/dist/
+
+# app
+*.log
+perfil_navegador/
+*.tsbuildinfo
