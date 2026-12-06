@@ -1,0 +1,155 @@
+"""WhatsApp Web e Instagram por um navegador invisível (Playwright).
+
+O login é feito uma vez numa janela normal; a sessão fica salva num perfil
+próprio na pasta de dados e é reaproveitada nos envios em segundo plano.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import subprocess  # nosec B404
+import threading
+from pathlib import Path
+from urllib.parse import quote
+
+from callgaming.config import Config, pasta_dados
+from callgaming.envios import Resultado, destinos, falhar_todos, sorteia, tentar
+
+log = logging.getLogger("callgaming")
+
+UA_PADRAO = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+             "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+
+# O perfil só pode ser aberto por um navegador por vez
+_trava_perfil = threading.Lock()
+_login_aberto = threading.Event()
+
+
+def perfil(cfg: Config) -> Path:
+    return Path(cfg.perfil_dir) if cfg.perfil_dir else pasta_dados() / "perfil_navegador"
+
+
+def login_aberto() -> bool:
+    return _login_aberto.is_set()
+
+
+def instalar_chromium() -> None:
+    """Baixa o Chromium do Playwright (necessário também no executável)."""
+    from playwright._impl._driver import compute_driver_executable, get_driver_env
+
+    exe = compute_driver_executable()
+    cmd = [str(x) for x in exe] if isinstance(exe, (tuple, list)) else [str(exe)]
+    extra = {"creationflags": 0x08000000} if os.name == "nt" else {}  # sem janela de console
+    comando = [*cmd, "install", "chromium"]
+    subprocess.run(comando, env=get_driver_env(), check=True, capture_output=True,  # nosec B603
+                   timeout=600, **extra)
+
+
+def abrir_contexto(p, cfg: Config, headless: bool):
+    pasta = perfil(cfg)
+    pasta.mkdir(parents=True, exist_ok=True)
+    opcoes = dict(
+        headless=headless,
+        user_agent=cfg.user_agent or UA_PADRAO,
+        viewport={"width": 1280, "height": 800},
+        locale="pt-BR",
+        ignore_default_args=["--enable-automation"],
+        args=["--disable-blink-features=AutomationControlled"],
+    )
+    try:
+        return p.chromium.launch_persistent_context(str(pasta), **opcoes)
+    except Exception as e:
+        if "Executable doesn't exist" not in str(e):
+            raise
+        log.info("Chromium não encontrado, instalando...")
+        instalar_chromium()
+        return p.chromium.launch_persistent_context(str(pasta), **opcoes)
+
+
+def _whatsapp(page, numero: str, texto: str) -> None:
+    page.goto(f"https://web.whatsapp.com/send?phone={quote(numero)}&text={quote(texto)}")
+    caixa = 'footer div[contenteditable="true"]'
+    page.wait_for_selector(f"{caixa}, canvas[aria-label], div[data-ref]", timeout=90000)
+    if page.locator(caixa).count() == 0:
+        raise RuntimeError("WhatsApp deslogado: faça o login de novo")
+    page.wait_for_timeout(1500)
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(2500)
+
+
+def _instagram(page, url: str, texto: str) -> None:
+    page.goto(url)
+    page.wait_for_timeout(3000)
+    if "/accounts/login" in page.url or "/challenge" in page.url:
+        raise RuntimeError("Instagram pediu login/verificação: faça o login de novo")
+    caixa = page.locator('div[role="textbox"]').last
+    caixa.wait_for(timeout=60000)
+    caixa.click()
+    page.keyboard.type(texto, delay=25)
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(2500)
+
+
+def enviar_navegador(cfg: Config, saida: list[Resultado]) -> None:
+    tarefas = []
+    if cfg.plataformas.whatsapp:
+        tarefas += [("whatsapp", c, lambda pg, c=c: _whatsapp(pg, c.whatsapp, sorteia(cfg)))
+                    for c in destinos(cfg, "whatsapp")]
+    if cfg.plataformas.instagram:
+        tarefas += [("instagram", c, lambda pg, c=c: _instagram(pg, c.instagram_url, sorteia(cfg)))
+                    for c in destinos(cfg, "instagram")]
+    if not tarefas:
+        return
+
+    def falhar(msg: str) -> None:
+        for plat, c, _ in tarefas:
+            falhar_todos(saida, plat, [c], msg)
+
+    if login_aberto():
+        falhar("feche a janela de login antes de enviar")
+        return
+    if not _trava_perfil.acquire(timeout=120):
+        falhar("outro envio ainda está rodando")
+        return
+    try:
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as p:
+            ctx = abrir_contexto(p, cfg, headless=not cfg.mostrar_navegador)
+            page = ctx.pages[0] if ctx.pages else ctx.new_page()
+            for plat, c, fn in tarefas:
+                tentar(saida, plat, c, lambda fn=fn: fn(page))
+            ctx.close()
+    except Exception as e:
+        log.exception("falhou ao abrir o navegador")
+        falhar(f"não abriu o navegador: {str(e)[:200]}")
+    finally:
+        _trava_perfil.release()
+
+
+def iniciar_login(cfg: Config) -> bool:
+    """Abre o navegador com janela numa thread. Retorna False se já está aberto."""
+    if not _trava_perfil.acquire(blocking=False):
+        return False
+    _login_aberto.set()
+
+    def rodar() -> None:
+        try:
+            from playwright.sync_api import sync_playwright
+
+            with sync_playwright() as p:
+                ctx = abrir_contexto(p, cfg, headless=False)
+                pagina = ctx.pages[0] if ctx.pages else ctx.new_page()
+                pagina.goto("https://web.whatsapp.com")
+                if cfg.plataformas.instagram:
+                    ctx.new_page().goto("https://www.instagram.com")
+                ctx.wait_for_event("close", timeout=0)
+        except Exception:
+            log.exception("falhou no login")
+        finally:
+            _login_aberto.clear()
+            _trava_perfil.release()
+
+    threading.Thread(target=rodar, daemon=True, name="login").start()
+    return True
