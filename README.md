@@ -68,8 +68,6 @@ cd frontend && npm run typecheck && npm test
 
 \* CodeQL e dependency review só rodam em repositório público (em privado precisam do GitHub Advanced Security).
 
-O Dependabot (`.github/dependabot.yml`) abre PRs semanais atualizando as dependências.
-
 ## Segurança da API local
 
 - escuta só em `127.0.0.1`;
