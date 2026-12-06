@@ -1,0 +1,116 @@
+name: CI - testes de regressão
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call: # usado pelo "Gerar app" antes de empacotar
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend · Python ${{ matrix.python }} · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.11", "3.13"]
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - name: Instalar dependências
+        run: pip install -r requirements-dev.txt
+      - name: Lint (ruff)
+        run: ruff check .
+      - name: Testes (pytest)
+        run: pytest --cov=callgaming --cov-report=term-missing --cov-fail-under=70
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Checagem de tipos
+        run: npm run typecheck
+      - name: Testes (vitest)
+        run: npm test
+      - name: Build
+        run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          retention-days: 3
+
+  integracao:
+    name: Integração (app rodando de verdade)
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+      - name: Instalar backend
+        run: pip install -r backend/requirements.txt
+      - name: Subir o app e testar pela rede
+        working-directory: backend
+        env:
+          CALLGAMING_DATA: ${{ runner.temp }}/dados
+        run: |
+          python -m callgaming --sem-navegador &
+          for i in $(seq 1 20); do curl -sf http://127.0.0.1:8765/ >/dev/null && break; sleep 0.5; done
+
+          curl -sf http://127.0.0.1:8765/ | grep -q '<div id="root">'
+          TOKEN=$(curl -sf http://127.0.0.1:8765/api/sessao | python -c "import sys,json;print(json.load(sys.stdin)['token'])")
+
+          # salva config + segredo e confere que o segredo não volta
+          curl -sf -X PUT -H "X-Token: $TOKEN" -H "Content-Type: application/json" \
+            -d '{"jogo":"steam://rungameid/1","contatos":[{"nome":"Teste","email":"t@x.com"}]}' \
+            http://127.0.0.1:8765/api/config | grep -q '"Teste"'
+          curl -sf -X PUT -H "X-Token: $TOKEN" -H "Content-Type: application/json" \
+            -d '{"discord_bot_token":"SEGREDO-CI"}' http://127.0.0.1:8765/api/segredos > "$RUNNER_TEMP/resp.json"
+          falha() { echo "::error::$1"; exit 1; }
+          if grep -q SEGREDO-CI "$RUNNER_TEMP/resp.json"; then falha "segredo voltou na resposta da API"; fi
+          grep -q SEGREDO-CI "$CALLGAMING_DATA/.env" || falha "segredo não foi pro .env"
+          if grep -q SEGREDO-CI "$CALLGAMING_DATA/config.json"; then falha "segredo foi pro config.json"; fi
+
+          # proteções: sem token, outro Host e outra Origin são recusados
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8765/api/config)" = 403
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.com' http://127.0.0.1:8765/api/sessao)" = 403
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "X-Token: $TOKEN" -H 'Origin: https://evil.com' http://127.0.0.1:8765/api/enviar)" = 403
+
+          # não pode escutar fora do localhost
+          if ss -ltn | grep ':8765' | grep -vq '127.0.0.1'; then falha "escutando fora do localhost"; fi
+
+          curl -sf -X POST -H "X-Token: $TOKEN" http://127.0.0.1:8765/api/desligar
+          echo "integração OK"
