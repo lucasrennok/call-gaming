@@ -51,6 +51,32 @@ def test_aceita_propria_origem(cliente):
     assert r.status_code == 200
 
 
+def test_aceita_origin_null_da_propria_pagina(cliente, falsos):
+    """Firefox manda Origin: null em POST/PUT da própria página em alguns casos."""
+    r = cliente.post("/api/enviar", headers={"Origin": "null", "Sec-Fetch-Site": "same-origin"})
+    assert r.status_code == 200
+    assert len(falsos.envios) == 1
+
+
+@pytest.mark.parametrize("site", ["cross-site", "same-site", "none", None])
+def test_origin_null_sem_confirmacao_do_navegador_e_recusado(cliente, falsos, site):
+    cab = {"Origin": "null"}
+    if site:
+        cab["Sec-Fetch-Site"] = site
+    assert cliente.post("/api/enviar", headers=cab).status_code == 403
+    assert falsos.envios == []
+
+
+@pytest.mark.parametrize("site", ["cross-site", "same-site"])
+def test_recusa_pedido_de_outro_site_mesmo_sem_origin(cliente, falsos, site):
+    assert cliente.post("/api/enviar", headers={"Sec-Fetch-Site": site}).status_code == 403
+    assert falsos.envios == []
+
+
+def test_referrer_policy_nao_faz_navegador_mandar_null(cliente):
+    assert cliente.get("/api/config").headers["referrer-policy"] == "same-origin"
+
+
 def test_sem_cors(cliente):
     r = cliente.options("/api/config", headers={
         "Origin": "https://evil.com", "Access-Control-Request-Method": "GET",
