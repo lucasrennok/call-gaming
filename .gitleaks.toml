@@ -1,0 +1,11 @@
+# Gitleaks: usa todas as regras padrão e só libera os IDs de Discord falsos
+# dos testes e dos exemplos (ex: 123456789012345678, 223456789012345678).
+title = "callGaming"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "IDs de Discord falsos usados em testes e exemplos"
+regexTarget = "secret"
+regexes = ['''^[0-9]23456789012345678$''']
