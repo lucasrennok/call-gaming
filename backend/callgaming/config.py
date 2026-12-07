@@ -145,22 +145,56 @@ class EmailCfg(BaseModel):
         return _sem_quebra(v.strip())  # evita injeção de cabeçalho no email
 
 
+MAX_JOGOS_RECENTES = 10
+
+
+class JogoSalvo(BaseModel):
+    """Um jogo já usado antes, pra escolher de novo sem digitar o caminho."""
+    model_config = ConfigDict(extra="ignore")
+    nome: str = Field("", max_length=60)
+    caminho: str = Field("", max_length=500)
+    args: str = Field("", max_length=300)
+
+    @field_validator("nome", "caminho", "args")
+    @classmethod
+    def _linha(cls, v: str) -> str:
+        return _sem_quebra(v.strip())
+
+
 class Config(BaseModel):
     model_config = ConfigDict(extra="ignore")
     jogo: str = Field("", max_length=500)
     jogo_args: str = Field("", max_length=300)
+    jogo_nome: str = Field("", max_length=60)
+    jogos_recentes: list[JogoSalvo] = Field(default_factory=list, max_length=50)
     plataformas: Plataformas = Plataformas()
     email: EmailCfg = EmailCfg()
     contatos: list[Contato] = Field(default_factory=list, max_length=200)
     mensagens: list[str] = Field(default_factory=lambda: list(MENSAGENS_PADRAO), max_length=100)
+    intervalo_envio: int = Field(2, ge=0, le=30)
     mostrar_navegador: bool = False
     perfil_dir: str = Field("", max_length=500)
     user_agent: str = Field("", max_length=300)
 
-    @field_validator("jogo", "jogo_args", "perfil_dir", "user_agent")
+    @field_validator("jogo", "jogo_args", "jogo_nome", "perfil_dir", "user_agent")
     @classmethod
     def _linha(cls, v: str) -> str:
         return _sem_quebra(v.strip())
+
+    def lembrar_jogo(self) -> Config:
+        """Põe o jogo atual no topo dos recentes (sem repetir) e corta o excesso."""
+        recentes = list(self.jogos_recentes)
+        if self.jogo:
+            atual = JogoSalvo(nome=self.jogo_nome, caminho=self.jogo, args=self.jogo_args)
+            recentes = [atual] + [j for j in recentes if j.caminho.lower() != self.jogo.lower()]
+        vistos: set[str] = set()
+        unicos = []
+        for j in recentes:
+            chave = j.caminho.lower()
+            if j.caminho and chave not in vistos:
+                vistos.add(chave)
+                unicos.append(j)
+        return self.model_copy(update={"jogos_recentes": unicos[:MAX_JOGOS_RECENTES]})
 
     @field_validator("mensagens")
     @classmethod

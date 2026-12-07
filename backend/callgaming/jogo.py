@@ -17,6 +17,27 @@ class ErroJogo(Exception):
     pass
 
 
+def nome_amigavel(caminho: str, apelido: str = "") -> str:
+    """Nome pra mostrar e usar nas mensagens: o apelido, ou algo tirado do caminho."""
+    if apelido.strip():
+        return apelido.strip()
+    v = caminho.strip().strip('"')
+    if not v:
+        return ""
+    if v.lower().startswith("steam://"):
+        return "Steam"
+    if v.lower().startswith("com.epicgames.launcher://"):
+        return "Epic Games"
+    ultimo = [p for p in v.replace("\\", "/").split("/") if p]
+    ultimo = ultimo[-1] if ultimo else v
+    if ultimo.lower() in ("riotclientservices.exe", "riot client"):
+        return "Riot Client"
+    for ext in EXTENSOES:
+        if ultimo.lower().endswith(ext):
+            return ultimo[: -len(ext)]
+    return ultimo
+
+
 def resolver(alvo: str) -> tuple[str, Path | str]:
     """Diz como abrir: ('uri', link) ou ('arquivo', caminho). Erro se inválido."""
     alvo = alvo.strip().strip('"')
