@@ -6,7 +6,9 @@ Proteções, já que a API mexe em credenciais e manda mensagens:
 - recusa pedidos com Origin de outro site (bloqueia CSRF de páginas abertas);
 - toda rota exige o cabeçalho ``X-Token`` gerado a cada execução, o que força
   preflight CORS (que nunca é liberado) para qualquer outra origem;
-- segredos nunca voltam para o navegador, só se existem ou não.
+- segredos nunca voltam para o navegador, só se existem ou não (nem em erro de validação).
+
+O idioma das mensagens de erro vem do ``Accept-Language`` que o painel manda.
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -27,6 +30,7 @@ from pydantic import BaseModel, Field
 from callgaming import __version__, jogo, navegador
 from callgaming.config import SEGREDO_DISCORD, SEGREDO_SMTP, Armazem, Config
 from callgaming.envios import enviar_discord, enviar_email, testar_discord, testar_email
+from callgaming.i18n import idioma_atual, normalizar, t
 
 log = logging.getLogger("callgaming")
 
@@ -60,6 +64,30 @@ def origem_permitida(cabecalhos, hosts: set[str]) -> bool:
     if origem == "null":
         return site == "same-origin"
     return urlsplit(origem).netloc in hosts
+
+
+def mensagem_validacao(erro: dict) -> str:
+    """Erro do pydantic -> frase no idioma do pedido, SEM repetir o valor enviado
+    (o padrão do FastAPI devolve o 'input', o que vazaria um token inválido)."""
+    tipo, ctx = erro.get("type", ""), erro.get("ctx") or {}
+    if tipo == "value_error":
+        msg = str(ctx.get("error", "")) or t("v_invalido")
+    elif tipo == "string_too_long":
+        msg = t("v_texto_longo", max=ctx.get("max_length"))
+    elif tipo == "too_long":
+        msg = t("v_lista_longa", max=ctx.get("max_length"))
+    elif tipo in ("greater_than_equal", "greater_than"):
+        msg = t("v_minimo", min=ctx.get("ge", ctx.get("gt")))
+    elif tipo in ("less_than_equal", "less_than"):
+        msg = t("v_maximo", max=ctx.get("le", ctx.get("lt")))
+    elif tipo.startswith("int_") or tipo.startswith("float_"):
+        msg = t("v_numero")
+    else:
+        msg = t("v_invalido")
+    loc = [x for x in erro.get("loc", ()) if x != "body"]
+    if len(loc) >= 2 and loc[0] == "contatos" and isinstance(loc[1], int):
+        return t("v_contato", n=loc[1] + 1, msg=msg)
+    return msg
 
 
 class Segredos(BaseModel):
@@ -105,16 +133,26 @@ def criar_app(
     app.state.token = token
     app.state.desligar = None  # preenchido por app.py
 
+    @app.exception_handler(RequestValidationError)
+    async def erro_validacao(request: Request, exc: RequestValidationError):
+        mensagens = list(dict.fromkeys(mensagem_validacao(e) for e in exc.errors()))
+        return JSONResponse({"erro": " · ".join(mensagens)}, status_code=422)
+
+    @app.exception_handler(HTTPException)
+    async def erro_http(request: Request, exc: HTTPException):
+        return JSONResponse({"erro": str(exc.detail)}, status_code=exc.status_code)
+
     @app.middleware("http")
     async def protecao(request: Request, call_next):
+        idioma_atual.set(normalizar(request.headers.get("accept-language")))
         if request.headers.get("host", "") not in hosts:
-            return JSONResponse({"erro": "host não permitido"}, status_code=403)
+            return JSONResponse({"erro": t("host_nao_permitido")}, status_code=403)
         if not origem_permitida(request.headers, hosts):
-            return JSONResponse({"erro": "origem não permitida"}, status_code=403)
+            return JSONResponse({"erro": t("origem_nao_permitida")}, status_code=403)
         caminho = request.url.path
         protegida = caminho.startswith("/api/") and caminho != "/api/sessao"
         if protegida and not secrets.compare_digest(request.headers.get("x-token", ""), token):
-            return JSONResponse({"erro": "sessão inválida, recarregue a página"}, status_code=403)
+            return JSONResponse({"erro": t("sessao_invalida")}, status_code=403)
         resposta = await call_next(request)
         resposta.headers["X-Content-Type-Options"] = "nosniff"
         resposta.headers["X-Frame-Options"] = "DENY"
@@ -152,7 +190,8 @@ def criar_app(
 
     @app.put("/api/config")
     def salvar_config(cfg: Config) -> dict:
-        armazem.salvar(cfg.lembrar_jogo())
+        antes = armazem.carregar()
+        armazem.salvar(cfg.lembrar_jogo().trocar_padroes(antes.idioma))
         return config_publica()
 
     @app.put("/api/segredos")
@@ -164,7 +203,7 @@ def criar_app(
             if chave == SEGREDO_SMTP:
                 valor = valor.replace(" ", "")  # senha de app do Gmail vem com espaços
             if any(c in valor for c in "\r\n\x00"):
-                raise HTTPException(422, "segredo inválido")
+                raise HTTPException(422, t("segredo_invalido"))
             armazem.definir_segredo(chave, valor or None)
         return config_publica()
 
@@ -182,7 +221,7 @@ def criar_app(
             resposta["jogo"] = {"ok": False, "erro": str(e)}
         except OSError as e:
             log.exception("falhou ao abrir o jogo")
-            resposta["jogo"] = {"ok": False, "erro": f"não abriu o jogo: {e}"}
+            resposta["jogo"] = {"ok": False, "erro": t("jogo_nao_abriu", erro=e)}
         if pedido.chamar:
             resposta["resultados"] = enviar(cfg, armazem.segredos())
         return resposta
@@ -205,7 +244,7 @@ def criar_app(
     @app.post("/api/login")
     def login() -> dict:
         if not iniciar_login(armazem.carregar()):
-            raise HTTPException(409, "a janela de login já está aberta")
+            raise HTTPException(409, t("login_ja_aberto"))
         return {"ok": True}
 
     @app.post("/api/desligar")
