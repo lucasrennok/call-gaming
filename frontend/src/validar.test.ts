@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { contatoVazio } from "./api";
-import { contatoValido, erroDoCampo, nomeDoJogo, normalizarWhatsapp } from "./validar";
+import { contatoVazio, type Dados } from "./api";
+import { contatoValido, erroDoCampo, formatarMensagem, nomeDoJogo, normalizarWhatsapp, prontidao } from "./validar";
 
 describe("validações (iguais às do backend)", () => {
   it("aceita WhatsApp formatado", () => {
@@ -38,5 +38,48 @@ describe("nomeDoJogo", () => {
     ["steam://rungameid/730", "Steam"],
   ])("%s → %s", (caminho, nome) => {
     expect(nomeDoJogo(caminho)).toBe(nome);
+  });
+});
+
+describe("nomeDoJogo com apelido", () => {
+  it("prefere o apelido", () => {
+    expect(nomeDoJogo("C:\\Riot Games\\Riot Client", "Valorant")).toBe("Valorant");
+  });
+});
+
+describe("formatarMensagem (igual ao backend)", () => {
+  const agora = new Date(2026, 0, 1, 9, 5);
+  it.each([
+    ["Bora {nome}! Vou jogar {jogo} às {hora}", "Ana", "Valorant", "Bora Ana! Vou jogar Valorant às 09:05"],
+    ["Bora, {nome}!", "", "X", "Bora!"],
+    ["E aí {nome}, vamos?", "", "X", "E aí, vamos?"],
+    ["vou jogar {jogo}", "", "", "vou jogar o jogo"],
+  ])("%s", (msg, nome, jogo, esperado) => {
+    expect(formatarMensagem(msg, nome, jogo, agora)).toBe(esperado);
+  });
+});
+
+describe("prontidao", () => {
+  const base = (): Dados => ({
+    config: {
+      jogo: "", jogo_args: "", jogo_nome: "", jogos_recentes: [], intervalo_envio: 2,
+      plataformas: { discord: true, whatsapp: true, instagram: false, email: true },
+      email: { smtp_host: "smtp.gmail.com", smtp_port: 587, usuario: "", remetente_nome: "", assunto: "" },
+      contatos: [{ ...contatoVazio(), nome: "A", discord_id: "123456789012345678" }],
+      mensagens: [], mostrar_navegador: false, perfil_dir: "", user_agent: "",
+    },
+    segredos: { discord_bot_token: false, smtp_senha: false },
+    info: { pasta: "", versao: "", login_aberto: false, sessao_navegador: false },
+  });
+
+  it("diz o que falta em cada plataforma", () => {
+    const d = base();
+    expect(prontidao(d, "discord").falta).toMatch(/token/);
+    expect(prontidao(d, "email").falta).toMatch(/senha de app/);
+    expect(prontidao(d, "whatsapp").falta).toMatch(/login/);
+    d.segredos.discord_bot_token = true;
+    expect(prontidao(d, "discord")).toEqual({ pronto: true });
+    d.info.sessao_navegador = true;
+    expect(prontidao(d, "whatsapp").onde).toBe("contatos");
   });
 });
