@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { api, PLATAFORMAS, type Dados, type Plataforma, type RespostaJogar } from "../api";
 import type { Avisar, IrPara } from "../App";
+import { useIdioma } from "../i18n";
 import { nomeDoJogo, prontidao } from "../validar";
 import { Card, Ponto, Resultados } from "./ui";
 
@@ -12,6 +13,7 @@ interface Props {
 }
 
 export function Jogar({ dados, onDados, avisar, irPara }: Props) {
+  const { t } = useIdioma();
   const cfg = dados.config;
   const [ocupado, setOcupado] = useState<"chamar" | "so" | null>(null);
   const [resposta, setResposta] = useState<RespostaJogar | null>(null);
@@ -26,9 +28,9 @@ export function Jogar({ dados, onDados, avisar, irPara }: Props) {
   const total = ligadasProntas.reduce((s, p) => s + quantos(p.id), 0);
 
   const passos = [
-    { feito: !!cfg.jogo, texto: "Escolha o jogo", acao: () => irPara("config", "secao-jogo") },
-    { feito: cfg.contatos.length > 0, texto: "Adicione quem você quer chamar", acao: () => irPara("contatos") },
-    { feito: ligadasProntas.length > 0, texto: "Configure pelo menos uma plataforma", acao: () => irPara("config", "secao-discord") },
+    { feito: !!cfg.jogo, texto: t.passoJogo, acao: () => irPara("config", "secao-jogo") },
+    { feito: cfg.contatos.length > 0, texto: t.passoContatos, acao: () => irPara("contatos") },
+    { feito: ligadasProntas.length > 0, texto: t.passoPlataforma, acao: () => irPara("config", "secao-discord") },
   ];
   const faltam = passos.filter((p) => !p.feito).length;
 
@@ -44,7 +46,7 @@ export function Jogar({ dados, onDados, avisar, irPara }: Props) {
   const trocarJogo = (caminho: string) => {
     const j = cfg.jogos_recentes.find((x) => x.caminho === caminho);
     if (!j) return;
-    salvar({ jogo: j.caminho, jogo_args: j.args, jogo_nome: j.nome }, `Jogo trocado para ${nomeDoJogo(j.caminho, j.nome)}`);
+    salvar({ jogo: j.caminho, jogo_args: j.args, jogo_nome: j.nome }, t.jogoTrocado(nomeDoJogo(j.caminho, j.nome)));
   };
 
   const jogar = async (chamar: boolean) => {
@@ -54,10 +56,7 @@ export function Jogar({ dados, onDados, avisar, irPara }: Props) {
       const r = await api.jogar(chamar);
       setResposta(r);
       const falhas = r.resultados.filter((x) => !x.ok).length + (r.jogo.ok ? 0 : 1);
-      avisar(
-        falhas ? `${falhas} coisa(s) deram errado, veja o resultado abaixo` : chamar ? "Galera chamada. Bom jogo!" : "Bom jogo!",
-        falhas > 0,
-      );
+      avisar(falhas ? t.deuErrado(falhas) : chamar ? t.galeraChamada : t.bomJogo, falhas > 0);
     } catch (e) {
       avisar((e as Error).message, true);
     } finally {
@@ -68,12 +67,12 @@ export function Jogar({ dados, onDados, avisar, irPara }: Props) {
   return (
     <>
       <section className="hero" aria-labelledby="titulo-jogo">
-        <p className="hero-rotulo">Hoje vai de</p>
-        <h1 id="titulo-jogo">{nome || "Nenhum jogo escolhido"}</h1>
+        <p className="hero-rotulo">{t.hojeVaiDe}</p>
+        <h1 id="titulo-jogo">{nome || t.nenhumJogo}</h1>
 
         {cfg.jogos_recentes.length > 1 && (
           <div className="trocar-jogo">
-            <label htmlFor={idTrocar}>Trocar jogo</label>
+            <label htmlFor={idTrocar}>{t.trocarJogo}</label>
             <select id={idTrocar} value={cfg.jogo} onChange={(e) => trocarJogo(e.target.value)} disabled={!!ocupado}>
               {cfg.jogos_recentes.map((j) => (
                 <option key={j.caminho} value={j.caminho}>{nomeDoJogo(j.caminho, j.nome)}</option>
@@ -82,43 +81,41 @@ export function Jogar({ dados, onDados, avisar, irPara }: Props) {
           </div>
         )}
         {!cfg.jogo && (
-          <button className="link" onClick={() => irPara("config", "secao-jogo")}>Escolher o jogo →</button>
+          <button className="link" onClick={() => irPara("config", "secao-jogo")}>{t.escolherJogo}</button>
         )}
 
         <div className="hero-botoes">
           <button className="btn grande pri" disabled={!!ocupado} onClick={() => jogar(true)} aria-describedby="resumo-envio">
-            {ocupado === "chamar" ? "Chamando… (pode levar 1 min)" : "Chamar a galera e jogar"}
+            {ocupado === "chamar" ? t.chamando : t.chamarEJogar}
           </button>
           <button className="btn grande" disabled={!!ocupado} onClick={() => jogar(false)}>
-            {ocupado === "so" ? "Abrindo…" : "Só abrir o jogo"}
+            {ocupado === "so" ? t.abrindo : t.soAbrir}
           </button>
         </div>
         <p id="resumo-envio" className="fraco pequeno">
-          {total
-            ? `Vai mandar ${total} mensage${total === 1 ? "m" : "ns"}.`
-            : "Ninguém vai ser chamado ainda."}{" "}
-          <button className="link" onClick={() => irPara("contatos")}>Ver contatos</button>
+          {t.vaiMandar(total)}{" "}
+          <button className="link" onClick={() => irPara("contatos")}>{t.verContatos}</button>
         </p>
       </section>
 
       {faltam > 0 && (
-        <Card titulo="Primeiros passos" sub={`Falta${faltam === 1 ? "" : "m"} ${faltam} de ${passos.length} pra tudo funcionar.`}>
+        <Card titulo={t.primeirosPassos} sub={t.faltamPassos(faltam, passos.length)}>
           <ol className="passos-inicio">
             {passos.map((p, i) => (
               <li key={i} className={p.feito ? "feito" : ""}>
                 <span className="marcador" aria-hidden>{p.feito ? "✓" : i + 1}</span>
                 <span className="passo-texto">
                   {p.texto}
-                  {p.feito && <span className="sr-only"> (feito)</span>}
+                  {p.feito && <span className="sr-only"> {t.feito}</span>}
                 </span>
-                {!p.feito && <button className="btn" onClick={p.acao}>Fazer agora</button>}
+                {!p.feito && <button className="btn" onClick={p.acao}>{t.fazerAgora}</button>}
               </li>
             ))}
           </ol>
         </Card>
       )}
 
-      <Card titulo="Onde chamar" sub="Ligue ou desligue cada plataforma. Salva na hora.">
+      <Card titulo={t.ondeChamar} sub={t.ondeChamarSub}>
         <div className="plats">
           {PLATAFORMAS.map((p) => {
             const on = cfg.plataformas[p.id];
@@ -132,32 +129,31 @@ export function Jogar({ dados, onDados, avisar, irPara }: Props) {
                   role="switch"
                   aria-checked={on}
                   aria-describedby={idDesc}
-                  onClick={() => salvar({ plataformas: { ...cfg.plataformas, [p.id]: !on } },
-                    `${p.nome} ${on ? "desligado" : "ligado"}`)}
+                  onClick={() => salvar({ plataformas: { ...cfg.plataformas, [p.id]: !on } }, t.ligadoAviso(p.nome, !on))}
                 >
                   <span className="plat-nome">
                     <Ponto plataforma={p.id} />
                     {p.nome}
                   </span>
-                  <span className="chave-texto">{on ? "Ligado" : "Desligado"}</span>
+                  <span className="chave-texto">{on ? t.ligado : t.desligado}</span>
                   <span className="chave" aria-hidden />
                 </button>
                 <p id={idDesc} className="plat-info">
-                  {n} contato{n === 1 ? "" : "s"} · {p.como}
+                  {t.nContatos(n)} · {t.plataformas[p.id]}
                 </p>
                 {on && !st.pronto && (
                   <button className="plat-aviso" onClick={() => irPara(st.onde!, st.onde === "config" ? `secao-${p.id === "instagram" ? "whatsapp" : p.id}` : undefined)}>
-                    <span aria-hidden>!</span> {st.falta} → resolver
+                    <span aria-hidden>!</span> {t.falta[st.falta!]} → {t.resolver}
                   </button>
                 )}
-                {on && st.pronto && <p className="plat-ok"><span aria-hidden>✓</span> Pronto</p>}
+                {on && st.pronto && <p className="plat-ok"><span aria-hidden>✓</span> {t.plataformaPronta}</p>}
               </div>
             );
           })}
         </div>
       </Card>
 
-      {resposta && <Resultados titulo="Último envio" jogo={resposta.jogo} itens={resposta.resultados} />}
+      {resposta && <Resultados titulo={t.ultimoEnvio} jogo={resposta.jogo} itens={resposta.resultados} />}
     </>
   );
 }

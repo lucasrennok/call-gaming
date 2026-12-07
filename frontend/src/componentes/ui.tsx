@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { PLATAFORMAS, type Resultado } from "../api";
+import { useIdioma } from "../i18n";
 
 export interface Aviso {
   texto: string;
@@ -41,13 +42,14 @@ export function BarraSalvar({ visivel, salvando, onSalvar, onDescartar }: {
   onSalvar: () => void;
   onDescartar: () => void;
 }) {
+  const { t } = useIdioma();
   if (!visivel) return null;
   return (
-    <div className="barra-salvar" role="region" aria-label="Alterações não salvas">
-      <span>Você tem alterações não salvas</span>
-      <button className="btn" onClick={onDescartar} disabled={salvando}>Descartar</button>
+    <div className="barra-salvar" role="region" aria-label={t.naoSalvas}>
+      <span>{t.naoSalvas}</span>
+      <button className="btn" onClick={onDescartar} disabled={salvando}>{t.descartar}</button>
       <button className="btn pri" onClick={onSalvar} disabled={salvando}>
-        {salvando ? "Salvando…" : "Salvar"}
+        {salvando ? t.salvando : t.salvar}
       </button>
     </div>
   );
@@ -94,6 +96,7 @@ export function Campo({ rotulo, erro, dica, children, opcional, extra }: {
   /** Botões ao lado do campo (ex: "Remover"). */
   extra?: ReactNode;
 }) {
+  const { t } = useIdioma();
   const id = useId();
   const idAjuda = `${id}-ajuda`;
   const temAjuda = !!(erro || dica);
@@ -108,7 +111,7 @@ export function Campo({ rotulo, erro, dica, children, opcional, extra }: {
     <div className={`campo ${erro ? "com-erro" : ""}`}>
       <label className="rotulo" htmlFor={id}>
         {rotulo}
-        {opcional && <span className="opcional"> (opcional)</span>}
+        {opcional && <span className="opcional"> {t.opcional}</span>}
       </label>
       {extra ? <div className="campo-linha">{filho}{extra}</div> : filho}
       {erro ? (
@@ -135,26 +138,27 @@ export function Resultados({ titulo, jogo, itens }: {
   jogo?: { ok: boolean; erro: string };
   itens: Resultado[];
 }) {
+  const { t } = useIdioma();
   const falhas = itens.filter((r) => !r.ok).length + (jogo && !jogo.ok ? 1 : 0);
   return (
     <Card
       titulo={titulo}
       acao={
         <span className={`selo ${falhas ? "ruim" : "bom"}`}>
-          {falhas ? `${falhas} com problema` : "Tudo certo"}
+          {falhas ? t.comProblema(falhas) : t.tudoCerto}
         </span>
       }
     >
       <ul className="resultados" aria-label={titulo}>
         {jogo && (
           <li>
-            <span className="res-plat">Jogo</span>
-            <span>{jogo.ok ? "Aberto" : jogo.erro}</span>
-            <span className={jogo.ok ? "ok" : "falha"}>{jogo.ok ? "Abriu" : "Falhou"}</span>
+            <span className="res-plat">{t.jogo}</span>
+            <span>{jogo.ok ? t.aberto : jogo.erro}</span>
+            <span className={jogo.ok ? "ok" : "falha"}>{jogo.ok ? t.abriu : t.falhou}</span>
           </li>
         )}
         {itens.length === 0 && (
-          <li className="fraco">Ninguém foi chamado: ligue uma plataforma e preencha os contatos.</li>
+          <li className="fraco">{t.ninguemChamado}</li>
         )}
         {itens.map((r, i) => (
           <li key={i}>
@@ -166,7 +170,7 @@ export function Resultados({ titulo, jogo, itens }: {
               <b>{r.contato}</b>
               {r.erro && <span className="fraco"> · {r.erro}</span>}
             </span>
-            <span className={r.ok ? "ok" : "falha"}>{r.ok ? "Enviado" : "Falhou"}</span>
+            <span className={r.ok ? "ok" : "falha"}>{r.ok ? t.enviado : t.falhou}</span>
           </li>
         ))}
       </ul>
