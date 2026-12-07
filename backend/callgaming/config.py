@@ -19,6 +19,9 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from callgaming.i18n import ASSUNTO_PADRAO, IDIOMAS, t
+from callgaming.i18n import MENSAGENS_PADRAO as MENSAGENS_POR_IDIOMA
+
 log = logging.getLogger("callgaming")
 
 SEGREDO_DISCORD = "DISCORD_BOT_TOKEN"
@@ -31,12 +34,7 @@ RE_EMAIL = re.compile(r"^[^@\s<>\"',;]+@[^@\s<>\"',;]+\.[^@\s<>\"',;]+$")
 RE_INSTAGRAM = re.compile(r"^https://www\.instagram\.com/direct/t/[A-Za-z0-9_-]+/?$")
 RE_HOST = re.compile(r"^[A-Za-z0-9.-]{1,253}$")
 
-MENSAGENS_PADRAO = (
-    "Vou jogar agora, bora?",
-    "Entrando no jogo, me chama se quiser entrar também",
-    "Hora de jogar! Aparece lá",
-    "Vou começar uma partida, vem junto",
-)
+MENSAGENS_PADRAO = MENSAGENS_POR_IDIOMA["pt"]
 
 
 def pasta_dados() -> Path:
@@ -48,7 +46,7 @@ def pasta_dados() -> Path:
 
 def _sem_quebra(v: str) -> str:
     if any(c in v for c in "\r\n\x00"):
-        raise ValueError("não pode ter quebra de linha")
+        raise ValueError(t("v_quebra_linha"))
     return v
 
 
@@ -81,7 +79,7 @@ class Contato(BaseModel):
     def _discord(cls, v: str) -> str:
         v = v.strip()
         if v and not RE_DISCORD_ID.match(v):
-            raise ValueError("ID do Discord são só números (15 a 21 dígitos)")
+            raise ValueError(t("v_discord_id"))
         return v
 
     @field_validator("whatsapp")
@@ -89,7 +87,7 @@ class Contato(BaseModel):
     def _whatsapp(cls, v: str) -> str:
         v = re.sub(r"[\s()+.-]", "", v)
         if v and not RE_WHATSAPP.match(v):
-            raise ValueError("WhatsApp: DDI + DDD + número, só dígitos (ex: 5519999999999)")
+            raise ValueError(t("v_whatsapp"))
         return v
 
     @field_validator("instagram_url")
@@ -103,7 +101,7 @@ class Contato(BaseModel):
         v = re.sub(r"^https?://(www\.)?instagram\.com", "https://www.instagram.com", v)
         v = v.split("?")[0]
         if not RE_INSTAGRAM.match(v):
-            raise ValueError("Instagram: cole o link da conversa (instagram.com/direct/t/...)")
+            raise ValueError(t("v_instagram"))
         return v
 
     @field_validator("email")
@@ -111,7 +109,7 @@ class Contato(BaseModel):
     def _email(cls, v: str) -> str:
         v = v.strip()
         if v and (len(v) > 254 or not RE_EMAIL.match(v)):
-            raise ValueError("email inválido")
+            raise ValueError(t("v_email"))
         return v
 
 
@@ -121,14 +119,14 @@ class EmailCfg(BaseModel):
     smtp_port: int = Field(587, ge=1, le=65535)
     usuario: str = ""
     remetente_nome: str = Field("", max_length=60)
-    assunto: str = Field("Bora jogar?", max_length=120)
+    assunto: str = Field(ASSUNTO_PADRAO["pt"], max_length=120)
 
     @field_validator("smtp_host")
     @classmethod
     def _host(cls, v: str) -> str:
         v = v.strip()
         if v and not RE_HOST.match(v):
-            raise ValueError("servidor SMTP inválido")
+            raise ValueError(t("v_smtp"))
         return v
 
     @field_validator("usuario")
@@ -136,7 +134,7 @@ class EmailCfg(BaseModel):
     def _usuario(cls, v: str) -> str:
         v = v.strip()
         if v and not RE_EMAIL.match(v):
-            raise ValueError("seu email está inválido")
+            raise ValueError(t("v_seu_email"))
         return v
 
     @field_validator("remetente_nome", "assunto")
@@ -163,6 +161,7 @@ class JogoSalvo(BaseModel):
 
 class Config(BaseModel):
     model_config = ConfigDict(extra="ignore")
+    idioma: str = ""  # "" = ainda não escolhido (o painel usa o do navegador)
     jogo: str = Field("", max_length=500)
     jogo_args: str = Field("", max_length=300)
     jogo_nome: str = Field("", max_length=60)
@@ -196,12 +195,37 @@ class Config(BaseModel):
                 unicos.append(j)
         return self.model_copy(update={"jogos_recentes": unicos[:MAX_JOGOS_RECENTES]})
 
+    @field_validator("idioma")
+    @classmethod
+    def _idioma(cls, v: str) -> str:
+        v = v.strip().lower()
+        if v and v not in IDIOMAS:
+            raise ValueError(t("v_idioma"))
+        return v
+
+    @property
+    def lingua(self) -> str:
+        return self.idioma or "pt"
+
+    def trocar_padroes(self, idioma_antigo: str) -> Config:
+        """Trocou o idioma: se as mensagens e o assunto ainda são os padrão do idioma
+        antigo, troca pelos do novo. O que a pessoa escreveu fica como está."""
+        antigo, novo = idioma_antigo or "pt", self.lingua
+        if antigo == novo:
+            return self
+        mudancas: dict = {}
+        if tuple(self.mensagens) == MENSAGENS_POR_IDIOMA[antigo]:
+            mudancas["mensagens"] = list(MENSAGENS_POR_IDIOMA[novo])
+        if self.email.assunto == ASSUNTO_PADRAO[antigo]:
+            mudancas["email"] = self.email.model_copy(update={"assunto": ASSUNTO_PADRAO[novo]})
+        return self.model_copy(update=mudancas) if mudancas else self
+
     @field_validator("mensagens")
     @classmethod
     def _mensagens(cls, v: list[str]) -> list[str]:
         limpas = [m.strip() for m in v if m and m.strip()]
         if any(len(m) > 500 for m in limpas):
-            raise ValueError("cada mensagem pode ter no máximo 500 caracteres")
+            raise ValueError(t("v_mensagem_longa"))
         return limpas
 
 

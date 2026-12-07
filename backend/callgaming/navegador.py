@@ -15,6 +15,7 @@ from urllib.parse import quote
 
 from callgaming.config import Config, pasta_dados
 from callgaming.envios import Resultado, destinos, falhar_todos, pausa, sorteia, tentar
+from callgaming.i18n import t
 
 log = logging.getLogger("callgaming")
 
@@ -78,7 +79,7 @@ def _whatsapp(page, numero: str, texto: str) -> None:
     caixa = 'footer div[contenteditable="true"]'
     page.wait_for_selector(f"{caixa}, canvas[aria-label], div[data-ref]", timeout=90000)
     if page.locator(caixa).count() == 0:
-        raise RuntimeError("WhatsApp deslogado: faça o login de novo")
+        raise RuntimeError(t("whatsapp_deslogado"))
     page.wait_for_timeout(1500)
     page.keyboard.press("Enter")
     page.wait_for_timeout(2500)
@@ -88,7 +89,7 @@ def _instagram(page, url: str, texto: str) -> None:
     page.goto(url)
     page.wait_for_timeout(3000)
     if "/accounts/login" in page.url or "/challenge" in page.url:
-        raise RuntimeError("Instagram pediu login/verificação: faça o login de novo")
+        raise RuntimeError(t("instagram_login"))
     caixa = page.locator('div[role="textbox"]').last
     caixa.wait_for(timeout=60000)
     caixa.click()
@@ -113,10 +114,10 @@ def enviar_navegador(cfg: Config, saida: list[Resultado]) -> None:
             falhar_todos(saida, plat, [c], msg)
 
     if login_aberto():
-        falhar("feche a janela de login antes de enviar")
+        falhar(t("feche_login"))
         return
     if not _trava_perfil.acquire(timeout=120):
-        falhar("outro envio ainda está rodando")
+        falhar(t("envio_rodando"))
         return
     try:
         from playwright.sync_api import sync_playwright
@@ -130,7 +131,7 @@ def enviar_navegador(cfg: Config, saida: list[Resultado]) -> None:
             ctx.close()
     except Exception as e:
         log.exception("falhou ao abrir o navegador")
-        falhar(f"não abriu o navegador: {str(e)[:200]}")
+        falhar(t("navegador_falhou", erro=str(e)[:200]))
     finally:
         _trava_perfil.release()
 

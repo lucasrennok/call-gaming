@@ -21,6 +21,7 @@ from email.message import EmailMessage
 from email.utils import formataddr
 
 from callgaming.config import SEGREDO_DISCORD, SEGREDO_SMTP, Config, Contato
+from callgaming.i18n import ASSUNTO_PADRAO, t
 from callgaming.jogo import nome_amigavel
 
 log = logging.getLogger("callgaming")
@@ -39,7 +40,7 @@ def formatar(msg: str, cfg: Config, contato: Contato | None = None, agora: datet
     """Troca {nome}, {jogo} e {hora}. Só substituição de texto: nada de str.format."""
     valores = {
         "{nome}": contato.nome if contato else "",
-        "{jogo}": nome_amigavel(cfg.jogo, cfg.jogo_nome) or "o jogo",
+        "{jogo}": nome_amigavel(cfg.jogo, cfg.jogo_nome) or t("o_jogo", cfg.lingua),
         "{hora}": (agora or datetime.now()).strftime("%H:%M"),
     }
     for chave, valor in valores.items():
@@ -51,7 +52,7 @@ def formatar(msg: str, cfg: Config, contato: Contato | None = None, agora: datet
 
 
 def sorteia(cfg: Config, contato: Contato | None = None) -> str:
-    base = random.choice(cfg.mensagens) if cfg.mensagens else "Bora jogar?"  # nosec B311
+    base = random.choice(cfg.mensagens) if cfg.mensagens else ASSUNTO_PADRAO[cfg.lingua]  # nosec B311
     return formatar(base, cfg, contato)
 
 
@@ -67,7 +68,7 @@ def destinos(cfg: Config, plataforma: str) -> list[Contato]:
 
 
 def resultado(plataforma: str, contato: Contato, ok: bool, erro: str = "") -> Resultado:
-    return {"plataforma": plataforma, "contato": contato.nome or "sem nome", "ok": ok, "erro": erro}
+    return {"plataforma": plataforma, "contato": contato.nome or t("sem_nome"), "ok": ok, "erro": erro}
 
 
 def tentar(saida: list[Resultado], plataforma: str, contato: Contato, fn: Callable[[], None]) -> None:
@@ -104,13 +105,12 @@ def discord_api(token: str, caminho: str, dados: dict | None, abrir=urllib.reque
             return json.loads(corpo) if corpo else {}
     except urllib.error.HTTPError as e:
         if e.code == 401:
-            raise RuntimeError("token do bot inválido") from None
+            raise RuntimeError(t("discord_chave_invalida")) from None
         if e.code == 403:
-            raise RuntimeError("sem permissão: a pessoa precisa estar num servidor com o bot "
-                               "e aceitar DMs de membros") from None
+            raise RuntimeError(t("discord_sem_permissao")) from None
         if e.code == 429:
-            raise RuntimeError("Discord limitou os envios, tente de novo em instantes") from None
-        raise RuntimeError(f"Discord respondeu HTTP {e.code}") from None
+            raise RuntimeError(t("discord_limite")) from None
+        raise RuntimeError(t("discord_http", codigo=e.code)) from None
 
 
 def enviar_discord(cfg: Config, segredos: dict, saida: list[Resultado],
@@ -120,7 +120,7 @@ def enviar_discord(cfg: Config, segredos: dict, saida: list[Resultado],
         return
     token = segredos.get(SEGREDO_DISCORD, "")
     if not token:
-        falhar_todos(saida, "discord", alvos, "token do bot não configurado")
+        falhar_todos(saida, "discord", alvos, t("discord_sem_chave"))
         return
 
     def um(c: Contato) -> None:
@@ -135,7 +135,7 @@ def enviar_discord(cfg: Config, segredos: dict, saida: list[Resultado],
 def testar_discord(token: str, abrir=urllib.request.urlopen) -> str:
     """Confere o token e devolve o nome do bot."""
     if not token:
-        raise RuntimeError("token do bot não configurado")
+        raise RuntimeError(t("discord_sem_chave"))
     eu = discord_api(token, "/users/@me", None, abrir, metodo="GET")
     return eu.get("global_name") or eu.get("username") or "bot"
 
@@ -160,23 +160,23 @@ def enviar_email(cfg: Config, segredos: dict, saida: list[Resultado]) -> None:
         return
     senha = segredos.get(SEGREDO_SMTP, "")
     if not (cfg.email.usuario and cfg.email.smtp_host and senha):
-        falhar_todos(saida, "email", alvos, "email/senha SMTP não configurados")
+        falhar_todos(saida, "email", alvos, t("email_nao_configurado"))
         return
     try:
         smtp = conectar_smtp(cfg, senha)
     except smtplib.SMTPAuthenticationError:
-        falhar_todos(saida, "email", alvos, "login SMTP recusado (no Gmail use uma senha de app)")
+        falhar_todos(saida, "email", alvos, t("email_login_recusado"))
         return
     except Exception as e:
         log.exception("falhou ao conectar no SMTP")
-        falhar_todos(saida, "email", alvos, f"não conectou no servidor de email: {str(e)[:200]}")
+        falhar_todos(saida, "email", alvos, t("email_sem_conexao", erro=str(e)[:200]))
         return
 
     def um(c: Contato) -> None:
         m = EmailMessage()
         m["From"] = formataddr((cfg.email.remetente_nome, cfg.email.usuario))
         m["To"] = c.email
-        m["Subject"] = cfg.email.assunto or "Bora jogar?"
+        m["Subject"] = cfg.email.assunto or ASSUNTO_PADRAO[cfg.lingua]
         m.set_content(sorteia(cfg, c))
         smtp.send_message(m)
 
@@ -191,12 +191,12 @@ def enviar_email(cfg: Config, segredos: dict, saida: list[Resultado]) -> None:
 def testar_email(cfg: Config, senha: str) -> None:
     """Só conecta e faz login, sem mandar nada."""
     if not (cfg.email.usuario and cfg.email.smtp_host and senha):
-        raise RuntimeError("preencha seu email e a senha de app")
+        raise RuntimeError(t("email_preencha"))
     try:
         smtp = conectar_smtp(cfg, senha)
     except smtplib.SMTPAuthenticationError:
-        raise RuntimeError("login recusado (no Gmail use uma senha de app)") from None
+        raise RuntimeError(t("email_login_recusado")) from None
     except Exception as e:
-        raise RuntimeError(f"não conectou no servidor de email: {str(e)[:200]}") from None
+        raise RuntimeError(t("email_sem_conexao", erro=str(e)[:200])) from None
     with contextlib.suppress(Exception):
         smtp.quit()

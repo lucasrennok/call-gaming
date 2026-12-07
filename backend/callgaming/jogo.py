@@ -8,6 +8,8 @@ import subprocess  # nosec B404
 import sys
 from pathlib import Path
 
+from callgaming.i18n import t
+
 ESQUEMAS = ("steam://", "com.epicgames.launcher://")
 EXTENSOES = (".exe", ".lnk", ".url")
 LANCADORES_NA_PASTA = ("RiotClientServices.exe",)
@@ -42,21 +44,21 @@ def resolver(alvo: str) -> tuple[str, Path | str]:
     """Diz como abrir: ('uri', link) ou ('arquivo', caminho). Erro se inválido."""
     alvo = alvo.strip().strip('"')
     if not alvo:
-        raise ErroJogo("configure o jogo nas Configurações")
+        raise ErroJogo(t("jogo_configure"))
     if alvo.lower().startswith(ESQUEMAS):
         return "uri", alvo
     if "://" in alvo:
-        raise ErroJogo("só aceito caminho de programa, steam:// ou com.epicgames.launcher://")
+        raise ErroJogo(t("jogo_esquema"))
     caminho = Path(alvo)
     if caminho.is_dir():
         for nome in LANCADORES_NA_PASTA:
             if (caminho / nome).is_file():
                 return "arquivo", caminho / nome
-        raise ErroJogo(f"não achei um lançador conhecido na pasta {caminho}")
+        raise ErroJogo(t("jogo_sem_lancador", pasta=caminho))
     if not caminho.is_file():
-        raise ErroJogo(f"não achei o arquivo {caminho}")
+        raise ErroJogo(t("jogo_nao_achei", arquivo=caminho))
     if caminho.suffix.lower() not in EXTENSOES:
-        raise ErroJogo("o jogo precisa ser um .exe, um atalho (.lnk/.url) ou um link steam://")
+        raise ErroJogo(t("jogo_extensao"))
     return "arquivo", caminho
 
 
