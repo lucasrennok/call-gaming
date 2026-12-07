@@ -16,6 +16,8 @@ export interface JogoSalvo {
 }
 
 export interface Config {
+  /** "" = ainda não escolhido (usa o idioma do navegador). */
+  idioma: "" | "pt" | "en";
   jogo: string;
   jogo_args: string;
   jogo_nome: string;
@@ -66,11 +68,11 @@ export interface TesteConexao {
   bot?: string;
 }
 
-export const PLATAFORMAS: { id: Plataforma; nome: string; campo: keyof Contato; como: string }[] = [
-  { id: "discord", nome: "Discord", campo: "discord_id", como: "DM pelo seu bot" },
-  { id: "whatsapp", nome: "WhatsApp", campo: "whatsapp", como: "WhatsApp Web em segundo plano" },
-  { id: "instagram", nome: "Instagram", campo: "instagram_url", como: "Direct em segundo plano" },
-  { id: "email", nome: "Email", campo: "email", como: "pela sua conta de email" },
+export const PLATAFORMAS: { id: Plataforma; nome: string; campo: keyof Contato }[] = [
+  { id: "discord", nome: "Discord", campo: "discord_id" },
+  { id: "whatsapp", nome: "WhatsApp", campo: "whatsapp" },
+  { id: "instagram", nome: "Instagram", campo: "instagram_url" },
+  { id: "email", nome: "Email", campo: "email" },
 ];
 
 export const contatoVazio = (): Contato => ({
@@ -78,39 +80,39 @@ export const contatoVazio = (): Contato => ({
 });
 
 let token: string | null = null;
+let idiomaPedidos = "pt";
+
+/** Idioma das mensagens de erro que o backend devolve. */
+export function definirIdiomaApi(idioma: string) {
+  idiomaPedidos = idioma;
+}
 
 async function obterToken(): Promise<string> {
   if (!token) {
-    const r = await fetch("/api/sessao");
+    const r = await fetch("/api/sessao", { headers: { "Accept-Language": idiomaPedidos } });
     if (!r.ok) throw new Error("não consegui falar com o callGaming");
     token = ((await r.json()) as { token: string }).token;
   }
   return token;
 }
 
-/** Transforma o erro do FastAPI/pydantic numa frase legível. */
+/** O backend já devolve { erro } traduzido; o resto é só garantia. */
 export function mensagemDeErro(corpo: unknown, status: number): string {
   const c = corpo as { erro?: string; detail?: unknown };
   if (c?.erro) return c.erro;
   if (typeof c?.detail === "string") return c.detail;
-  if (Array.isArray(c?.detail)) {
-    return c.detail
-      .map((d: { msg?: string; loc?: (string | number)[] }) => {
-        const msg = (d.msg ?? "inválido").replace(/^Value error, /, "");
-        const loc = (d.loc ?? []).filter((x) => x !== "body");
-        if (loc[0] === "contatos" && typeof loc[1] === "number") return `contato ${loc[1] + 1}: ${msg}`;
-        return msg;
-      })
-      .join(" · ");
-  }
-  return `erro ${status}`;
+  return `HTTP ${status}`;
 }
 
 export async function chamar<T>(metodo: string, caminho: string, corpo?: unknown): Promise<T> {
   const fazer = async () =>
     fetch(caminho, {
       method: metodo,
-      headers: { "X-Token": await obterToken(), "Content-Type": "application/json" },
+      headers: {
+        "X-Token": await obterToken(),
+        "Content-Type": "application/json",
+        "Accept-Language": idiomaPedidos,
+      },
       body: corpo === undefined ? undefined : JSON.stringify(corpo),
     });
   let r = await fazer();
