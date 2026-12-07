@@ -77,3 +77,44 @@ def test_desligar_chama_callback(cliente, app):
     app.state.desligar = lambda: chamado.append(1)
     assert cliente.post("/api/desligar").status_code == 200
     assert chamado == [1]
+
+
+def test_salvar_lembra_jogos_recentes(cliente):
+    cfg = cliente.get("/api/config").json()["config"]
+    for caminho in ("C:/a.exe", "C:/b.exe", "C:/a.exe"):
+        cfg["jogo"] = caminho
+        cfg = cliente.put("/api/config", json=cfg).json()["config"]
+    assert [j["caminho"] for j in cfg["jogos_recentes"]] == ["C:/a.exe", "C:/b.exe"]
+
+
+def test_esquecer_jogo_recente(cliente):
+    cfg = cliente.get("/api/config").json()["config"]
+    cfg["jogo"], cfg["jogos_recentes"] = "C:/a.exe", [{"caminho": "C:/b.exe"}]
+    cfg = cliente.put("/api/config", json=cfg).json()["config"]
+    cfg["jogos_recentes"] = [j for j in cfg["jogos_recentes"] if j["caminho"] != "C:/b.exe"]
+    cfg = cliente.put("/api/config", json=cfg).json()["config"]
+    assert [j["caminho"] for j in cfg["jogos_recentes"]] == ["C:/a.exe"]
+
+
+def test_info_mostra_sessao_do_navegador(cliente):
+    assert cliente.get("/api/config").json()["info"]["sessao_navegador"] is False
+
+
+def test_testar_discord_e_email(armazem, falsos):
+    from fastapi.testclient import TestClient
+
+    from callgaming.api import criar_app
+
+    def bot(token):
+        if token != "BOM":
+            raise RuntimeError("token do bot inválido")
+        return "MeuBot"
+
+    app = criar_app(armazem, web=False, testar_bot=bot, testar_smtp=lambda cfg, s: None,
+                    enviar=falsos.enviar)
+    c = TestClient(app, base_url="http://127.0.0.1:8765")
+    c.headers["X-Token"] = c.get("/api/sessao").json()["token"]
+    assert c.post("/api/testar/discord").json() == {"ok": False, "erro": "token do bot inválido"}
+    c.put("/api/segredos", json={"discord_bot_token": "BOM"})
+    assert c.post("/api/testar/discord").json() == {"ok": True, "bot": "MeuBot"}
+    assert c.post("/api/testar/email").json() == {"ok": True}

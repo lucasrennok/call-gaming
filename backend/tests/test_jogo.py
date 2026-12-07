@@ -50,3 +50,15 @@ def test_abre_exe_com_argumentos(tmp_path, monkeypatch):
     jogo.abrir_jogo(str(exe), "--launch-product=valorant --x")
     assert chamadas[0][0] == [str(exe), "--launch-product=valorant", "--x"]
     assert chamadas[0][1]["cwd"] == str(tmp_path)
+
+
+@pytest.mark.parametrize("caminho,apelido,nome", [
+    ("C:\\Games\\Valorant.exe", "", "Valorant"),
+    ("C:\\Riot Games\\Riot Client", "", "Riot Client"),
+    ("C:\\Riot Games\\Riot Client", "Valorant", "Valorant"),
+    ('"C:\\Jogos\\Minecraft.lnk"', "", "Minecraft"),
+    ("steam://rungameid/730", "", "Steam"),
+    ("", "", ""),
+])
+def test_nome_amigavel(caminho, apelido, nome):
+    assert jogo.nome_amigavel(caminho, apelido) == nome

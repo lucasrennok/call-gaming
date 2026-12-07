@@ -130,3 +130,35 @@ def test_limites():
         Config(mensagens=["x" * 501])
     with pytest.raises(ValidationError):
         Config(contatos=[Contato()] * 201)
+
+
+# ------------------------------------------------------- jogos recentes
+
+def test_lembrar_jogo_poe_no_topo_sem_repetir():
+    cfg = Config(jogo="C:/b.exe", jogo_nome="B", jogos_recentes=[
+        {"caminho": "C:/a.exe"}, {"caminho": "c:/B.EXE", "nome": "velho"}])
+    rec = cfg.lembrar_jogo().jogos_recentes
+    assert [j.caminho for j in rec] == ["C:/b.exe", "C:/a.exe"]
+    assert rec[0].nome == "B"
+
+
+def test_lembrar_jogo_limita_quantidade():
+    cfg = Config(jogo="C:/novo.exe", jogos_recentes=[{"caminho": f"C:/{i}.exe"} for i in range(30)])
+    rec = cfg.lembrar_jogo().jogos_recentes
+    assert len(rec) == 10 and rec[0].caminho == "C:/novo.exe"
+
+
+def test_lembrar_jogo_sem_jogo_atual_so_limpa():
+    cfg = Config(jogos_recentes=[{"caminho": "C:/a.exe"}, {"caminho": ""}, {"caminho": "c:/A.exe"}])
+    assert [j.caminho for j in cfg.lembrar_jogo().jogos_recentes] == ["C:/a.exe"]
+
+
+def test_jogo_recente_rejeita_quebra_de_linha():
+    with pytest.raises(ValidationError):
+        Config(jogos_recentes=[{"caminho": "C:/a.exe\nX"}])
+
+
+@pytest.mark.parametrize("valor", [-1, 31])
+def test_intervalo_limites(valor):
+    with pytest.raises(ValidationError):
+        Config(intervalo_envio=valor)

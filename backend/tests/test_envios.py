@@ -145,3 +145,82 @@ def test_email_sem_config(smtp_falso):
     envios.enviar_email(cfg_com(), {}, saida)
     assert saida[0]["ok"] is False
     assert smtp_falso.instancias == []
+
+
+# ------------------------------------------------- variáveis e intervalo
+
+from datetime import datetime  # noqa: E402
+
+
+@pytest.mark.parametrize("msg,esperado", [
+    ("Bora {nome}! Vou jogar {jogo} às {hora}", "Bora Amigo! Vou jogar Valorant às 21:05"),
+    ("Sem variáveis", "Sem variáveis"),
+    ("{x} {nome.__class__} fica igual", "{x} {nome.__class__} fica igual"),
+])
+def test_formatar(msg, esperado):
+    cfg = Config(jogo="C:/x/Valorant.exe")
+    c = Contato(nome="Amigo")
+    assert envios.formatar(msg, cfg, c, datetime(2026, 1, 1, 21, 5)) == esperado
+
+
+@pytest.mark.parametrize("msg,esperado", [
+    ("Bora, {nome}!", "Bora!"),
+    ("Bora {nome}!", "Bora!"),
+    ("E aí {nome}, vamos?", "E aí, vamos?"),
+])
+def test_formatar_sem_nome_nao_deixa_buraco(msg, esperado):
+    assert envios.formatar(msg, Config(), Contato()) == esperado
+
+
+def test_formatar_usa_apelido_ou_o_jogo():
+    assert envios.formatar("{jogo}", Config(jogo="C:/a/Riot Client", jogo_nome="Valorant")) == "Valorant"
+    assert envios.formatar("vou jogar {jogo}", Config()) == "vou jogar o jogo"
+
+
+def test_mensagem_personalizada_por_contato():
+    chamadas, saida = [], []
+    cfg = cfg_com(mensagens=["Oi {nome}"], contatos=[
+        Contato(nome="Ana", discord_id="123456789012345678"),
+        Contato(nome="Bia", discord_id="223456789012345678")], intervalo_envio=0)
+    envios.enviar_discord(cfg, {SEGREDO_DISCORD: "T"}, saida, abrir=urlopen_falso(chamadas))
+    conteudos = [json.loads(c.data)["content"] for c in chamadas if c.full_url.endswith("/messages")]
+    assert conteudos == ["Oi Ana", "Oi Bia"]
+
+
+def test_intervalo_entre_envios(monkeypatch):
+    esperas = []
+    monkeypatch.setattr(envios.time, "sleep", esperas.append)
+    cfg = cfg_com(intervalo_envio=3, contatos=[
+        Contato(nome=n, discord_id=f"{i}23456789012345678") for i, n in enumerate("ABC", 1)])
+    envios.enviar_discord(cfg, {SEGREDO_DISCORD: "T"}, [], abrir=urlopen_falso([]))
+    assert esperas == [3, 3]  # nada antes do primeiro
+
+
+# ------------------------------------------------------- testes de conexão
+
+def test_testar_discord_devolve_nome_do_bot():
+    def abrir(req, timeout):
+        assert req.get_method() == "GET" and req.full_url.endswith("/users/@me")
+        return RespostaFalsa(b'{"username": "callGamingBot"}')
+    assert envios.testar_discord("T", abrir) == "callGamingBot"
+
+
+def test_testar_discord_sem_token():
+    with pytest.raises(RuntimeError, match="não configurado"):
+        envios.testar_discord("")
+
+
+def test_testar_discord_token_invalido():
+    with pytest.raises(RuntimeError, match="inválido"):
+        envios.testar_discord("T", urlopen_falso([], erro=401))
+
+
+def test_testar_email(smtp_falso):
+    envios.testar_email(cfg_com(), "senha")
+    assert smtp_falso.instancias[0].login_feito == ("eu@x.com", "senha")
+    assert smtp_falso.instancias[0].enviadas == []
+
+
+def test_testar_email_senha_errada(smtp_falso):
+    with pytest.raises(RuntimeError, match="senha de app"):
+        envios.testar_email(cfg_com(), "errada")
