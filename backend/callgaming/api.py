@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field
 
 from callgaming import __version__, jogo, navegador
 from callgaming.config import SEGREDO_DISCORD, SEGREDO_SMTP, Armazem, Config
-from callgaming.envios import enviar_discord, enviar_email
+from callgaming.envios import enviar_discord, enviar_email, testar_discord, testar_email
 
 log = logging.getLogger("callgaming")
 
@@ -89,6 +89,9 @@ def criar_app(
     enviar: Callable[[Config, dict], list[dict]] = enviar_tudo,
     abrir_jogo: Callable[[str, str], None] = jogo.abrir_jogo,
     iniciar_login: Callable[[Config], bool] = navegador.iniciar_login,
+    testar_bot: Callable[[str], str] = testar_discord,
+    testar_smtp: Callable[[Config, str], None] = testar_email,
+    sessao_salva: Callable[[Config], bool] = navegador.sessao_salva,
     web: Path | None | bool = True,
 ) -> FastAPI:
     armazem = armazem or Armazem()
@@ -133,6 +136,7 @@ def criar_app(
             "segredos": {"discord_bot_token": bool(seg[SEGREDO_DISCORD]),
                          "smtp_senha": bool(seg[SEGREDO_SMTP])},
             "info": {"pasta": str(armazem.pasta), "versao": __version__,
+                     "sessao_navegador": sessao_salva(cfg),
                      "login_aberto": navegador.login_aberto()},
         }
 
@@ -148,7 +152,7 @@ def criar_app(
 
     @app.put("/api/config")
     def salvar_config(cfg: Config) -> dict:
-        armazem.salvar(cfg)
+        armazem.salvar(cfg.lembrar_jogo())
         return config_publica()
 
     @app.put("/api/segredos")
@@ -182,6 +186,21 @@ def criar_app(
         if pedido.chamar:
             resposta["resultados"] = enviar(cfg, armazem.segredos())
         return resposta
+
+    @app.post("/api/testar/discord")
+    def testar_bot_discord() -> dict:
+        try:
+            return {"ok": True, "bot": testar_bot(armazem.segredos()[SEGREDO_DISCORD])}
+        except Exception as e:
+            return {"ok": False, "erro": str(e)[:300]}
+
+    @app.post("/api/testar/email")
+    def testar_conexao_email() -> dict:
+        try:
+            testar_smtp(armazem.carregar(), armazem.segredos()[SEGREDO_SMTP])
+            return {"ok": True}
+        except Exception as e:
+            return {"ok": False, "erro": str(e)[:300]}
 
     @app.post("/api/login")
     def login() -> dict:
