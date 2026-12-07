@@ -11,17 +11,25 @@ interface Props {
   onSujo: (s: boolean) => void;
 }
 
-const DICAS: Record<string, string> = {
+const EXEMPLOS: Record<string, string> = {
   discord_id: "123456789012345678",
-  whatsapp: "5519999999999",
+  whatsapp: "55 19 99999-9999",
   instagram_url: "instagram.com/direct/t/…",
   email: "amigo@email.com",
+};
+
+const DICAS: Record<string, string> = {
+  discord_id: "Botão direito na pessoa → Copiar ID (precisa do Modo desenvolvedor).",
+  whatsapp: "Com DDI e DDD.",
+  instagram_url: "Abra a conversa no navegador e copie o link.",
+  email: "",
 };
 
 export function Contatos({ dados, onDados, avisar, onSujo }: Props) {
   const cfg = dados.config;
   const [lista, setLista] = useState<Contato[]>(cfg.contatos);
   const [aberto, setAberto] = useState<number | null>(cfg.contatos.length ? null : -1);
+  const [busca, setBusca] = useState("");
   const [salvando, setSalvando] = useState(false);
 
   const sujo = useMemo(() => JSON.stringify(lista) !== JSON.stringify(cfg.contatos), [lista, cfg.contatos]);
@@ -31,22 +39,26 @@ export function Contatos({ dados, onDados, avisar, onSujo }: Props) {
     setLista((l) => l.map((c, j) => (j === i ? { ...c, ...parcial } : c)));
 
   const adicionar = () => {
+    setBusca("");
     setLista((l) => [...l, contatoVazio()]);
     setAberto(lista.length);
   };
 
   const remover = (i: number) => {
     const nome = lista[i].nome || "este contato";
-    if (!window.confirm(`Remover ${nome}?`)) return;
+    if (!window.confirm(`Remover ${nome}? Isso só vale depois de salvar.`)) return;
     setLista((l) => l.filter((_, j) => j !== i));
     setAberto(null);
   };
 
+  const marcarTodos = (ativo: boolean) => setLista((l) => l.map((c) => ({ ...c, ativo })));
+
   const salvar = async () => {
     const invalido = lista.findIndex((c) => !contatoValido(c));
     if (invalido >= 0) {
+      setBusca("");
       setAberto(invalido);
-      avisar("Arrume os campos em vermelho antes de salvar", true);
+      avisar(`Arrume o contato "${lista[invalido].nome || "sem nome"}" antes de salvar`, true);
       return;
     }
     setSalvando(true);
@@ -54,7 +66,7 @@ export function Contatos({ dados, onDados, avisar, onSujo }: Props) {
       const novo = await api.salvar({ ...cfg, contatos: lista });
       onDados(novo);
       setLista(novo.config.contatos);
-      avisar("Contatos salvos ✓");
+      avisar("Contatos salvos");
     } catch (e) {
       avisar((e as Error).message, true);
     } finally {
@@ -62,18 +74,44 @@ export function Contatos({ dados, onDados, avisar, onSujo }: Props) {
     }
   };
 
+  const ativos = lista.filter((c) => c.ativo).length;
+  const termo = busca.trim().toLowerCase();
+  const visiveis = lista
+    .map((c, i) => ({ c, i }))
+    .filter(({ c }) => !termo || c.nome.toLowerCase().includes(termo));
+
   return (
     <>
       <Card
         titulo="Pra quem"
-        sub="Preencha só as plataformas que cada pessoa usa. Desmarque pra pular alguém sem apagar."
-        acao={<button className="btn pri" onClick={adicionar}>+ Adicionar</button>}
+        sub={
+          lista.length
+            ? `${ativos} de ${lista.length} vão ser chamados. Desmarque alguém pra pular sem apagar.`
+            : "Adicione as pessoas e preencha só as plataformas que cada uma usa."
+        }
+        acao={<button className="btn pri" onClick={adicionar}>+ Adicionar contato</button>}
       >
-        {lista.length === 0 && <div className="vazio">Nenhum contato ainda. Adicione o primeiro!</div>}
-        <ul className="contatos">
-          {lista.map((c, i) => {
+        {lista.length > 5 && (
+          <div className="ferramentas">
+            <Campo rotulo="Procurar contato">
+              <input type="search" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Nome…" />
+            </Campo>
+            <div className="ferramentas-botoes">
+              <button className="btn" onClick={() => marcarTodos(true)}>Marcar todos</button>
+              <button className="btn" onClick={() => marcarTodos(false)}>Desmarcar todos</button>
+            </div>
+          </div>
+        )}
+
+        {lista.length === 0 && <div className="vazio">Nenhum contato ainda. Clique em “Adicionar contato”.</div>}
+        {lista.length > 0 && visiveis.length === 0 && <div className="vazio">Ninguém com esse nome.</div>}
+
+        <ul className="contatos" aria-label="Contatos">
+          {visiveis.map(({ c, i }) => {
             const expandido = aberto === i;
             const temErro = !contatoValido(c);
+            const nome = c.nome || "Sem nome";
+            const plats = PLATAFORMAS.filter((p) => String(c[p.campo]).trim());
             return (
               <li key={i} className={`contato ${c.ativo ? "" : "inativo"} ${temErro ? "com-erro" : ""}`}>
                 <div className="contato-linha">
@@ -81,34 +119,44 @@ export function Contatos({ dados, onDados, avisar, onSujo }: Props) {
                     type="checkbox"
                     checked={c.ativo}
                     onChange={(e) => mudar(i, { ativo: e.target.checked })}
-                    aria-label={`Chamar ${c.nome || "contato"}`}
+                    aria-label={`Chamar ${nome}`}
                   />
-                  <button className="contato-nome" onClick={() => setAberto(expandido ? null : i)}>
-                    <b>{c.nome || "Sem nome"}</b>
+                  <button
+                    className="contato-nome"
+                    onClick={() => setAberto(expandido ? null : i)}
+                    aria-expanded={expandido}
+                    aria-controls={`form-contato-${i}`}
+                  >
+                    <b>{nome}</b>
+                    {!c.ativo && <span className="etiqueta">não vai ser chamado</span>}
+                    {temErro && <span className="etiqueta ruim">tem erro</span>}
                     <span className="contato-plats">
-                      {PLATAFORMAS.filter((p) => String(c[p.campo]).trim()).map((p) => (
+                      {plats.map((p) => (
                         <span key={p.id} className="etiqueta">
                           <Ponto plataforma={p.id} />
                           {p.nome}
                         </span>
                       ))}
-                      {PLATAFORMAS.every((p) => !String(c[p.campo]).trim()) && (
-                        <span className="fraco pequeno">nenhuma plataforma</span>
-                      )}
+                      {plats.length === 0 && <span className="fraco pequeno">nenhuma plataforma</span>}
                     </span>
                   </button>
-                  <button className="btn fantasma" onClick={() => setAberto(expandido ? null : i)}>
+                  <button
+                    className="btn fantasma"
+                    onClick={() => setAberto(expandido ? null : i)}
+                    aria-label={`${expandido ? "Fechar" : "Editar"} ${nome}`}
+                  >
                     {expandido ? "Fechar" : "Editar"}
                   </button>
                 </div>
 
                 {expandido && (
-                  <div className="contato-form">
+                  <div className="contato-form" id={`form-contato-${i}`}>
                     <Campo rotulo="Nome">
                       <input
                         value={c.nome}
                         maxLength={60}
                         autoFocus
+                        autoComplete="off"
                         onChange={(e) => mudar(i, { nome: e.target.value })}
                       />
                     </Campo>
@@ -117,34 +165,30 @@ export function Contatos({ dados, onDados, avisar, onSujo }: Props) {
                       return (
                         <Campo
                           key={p.id}
-                          rotulo={`${p.nome}${cfg.plataformas[p.id] ? "" : " (desligado)"}`}
+                          rotulo={`${p.nome}${cfg.plataformas[p.id] ? "" : " (desligado agora)"}`}
                           erro={erroDoCampo(p.campo, valor)}
+                          dica={DICAS[p.campo] || undefined}
+                          opcional
                         >
                           <input
                             value={valor}
-                            placeholder={DICAS[p.campo]}
+                            placeholder={EXEMPLOS[p.campo]}
+                            autoComplete="off"
+                            inputMode={p.id === "whatsapp" || p.id === "discord" ? "numeric" : p.id === "email" ? "email" : "url"}
                             onChange={(e) => mudar(i, { [p.campo]: e.target.value })}
                           />
                         </Campo>
                       );
                     })}
                     <div className="contato-acoes">
-                      <button className="btn perigo" onClick={() => remover(i)}>Remover contato</button>
+                      <button className="btn perigo" onClick={() => remover(i)}>Remover {nome}</button>
+                      <button className="btn" onClick={() => setAberto(null)}>Pronto</button>
                     </div>
                   </div>
                 )}
               </li>
             );
           })}
-        </ul>
-      </Card>
-
-      <Card titulo="Como achar cada coisa">
-        <ul className="ajuda">
-          <li><Ponto plataforma="discord" /><b>Discord:</b> Configurações → Avançado → Modo desenvolvedor. Depois botão direito na pessoa → Copiar ID.</li>
-          <li><Ponto plataforma="whatsapp" /><b>WhatsApp:</b> número com DDI e DDD, ex: 55 19 99999-9999.</li>
-          <li><Ponto plataforma="instagram" /><b>Instagram:</b> abra a conversa no navegador e copie o link (instagram.com/direct/t/…).</li>
-          <li><Ponto plataforma="email" /><b>Email:</b> o email da pessoa.</li>
         </ul>
       </Card>
 
