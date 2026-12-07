@@ -1,4 +1,12 @@
-import { useEffect, useState, type ReactNode } from "react";
+import {
+  cloneElement,
+  isValidElement,
+  useEffect,
+  useId,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { PLATAFORMAS, type Resultado } from "../api";
 
 export interface Aviso {
@@ -7,18 +15,22 @@ export interface Aviso {
   id: number;
 }
 
+/** Aviso rápido. Leitores de tela anunciam (erro com prioridade). */
 export function Toast({ aviso }: { aviso: Aviso | null }) {
   const [visivel, setVisivel] = useState(false);
   useEffect(() => {
     if (!aviso) return;
     setVisivel(true);
-    const t = setTimeout(() => setVisivel(false), 3000);
+    const t = setTimeout(() => setVisivel(false), aviso.erro ? 6000 : 3500);
     return () => clearTimeout(t);
   }, [aviso]);
-  if (!aviso) return null;
   return (
-    <div role="status" className={`toast ${visivel ? "on" : ""} ${aviso.erro ? "erro" : ""}`}>
-      {aviso.texto}
+    <div
+      role={aviso?.erro ? "alert" : "status"}
+      aria-live={aviso?.erro ? "assertive" : "polite"}
+      className={`toast ${visivel ? "on" : ""} ${aviso?.erro ? "erro" : ""}`}
+    >
+      {visivel && aviso ? aviso.texto : ""}
     </div>
   );
 }
@@ -31,8 +43,8 @@ export function BarraSalvar({ visivel, salvando, onSalvar, onDescartar }: {
 }) {
   if (!visivel) return null;
   return (
-    <div className="barra-salvar">
-      <span>Alterações não salvas</span>
+    <div className="barra-salvar" role="region" aria-label="Alterações não salvas">
+      <span>Você tem alterações não salvas</span>
       <button className="btn" onClick={onDescartar} disabled={salvando}>Descartar</button>
       <button className="btn pri" onClick={onSalvar} disabled={salvando}>
         {salvando ? "Salvando…" : "Salvar"}
@@ -45,17 +57,21 @@ export function Ponto({ plataforma }: { plataforma: string }) {
   return <span className={`ponto p-${plataforma}`} aria-hidden />;
 }
 
-export function Card({ titulo, sub, children, acao }: {
+export function Card({ titulo, sub, children, acao, id, nivel = 2 }: {
   titulo: string;
   sub?: ReactNode;
   children: ReactNode;
   acao?: ReactNode;
+  id?: string;
+  nivel?: 2 | 3;
 }) {
+  const H = nivel === 2 ? "h2" : "h3";
+  const idTitulo = useId();
   return (
-    <section className="card">
+    <section className="card" id={id} aria-labelledby={idTitulo}>
       <div className="card-topo">
         <div>
-          <h2>{titulo}</h2>
+          <H id={idTitulo}>{titulo}</H>
           {sub && <p className="sub">{sub}</p>}
         </div>
         {acao}
@@ -65,18 +81,52 @@ export function Card({ titulo, sub, children, acao }: {
   );
 }
 
-export function Campo({ rotulo, erro, dica, children }: {
+/**
+ * Rótulo + campo + dica/erro, já ligados pra leitores de tela
+ * (htmlFor, aria-describedby e aria-invalid).
+ */
+export function Campo({ rotulo, erro, dica, children, opcional, extra }: {
   rotulo: string;
   erro?: string | null;
   dica?: ReactNode;
-  children: ReactNode;
+  children: ReactElement<Record<string, unknown>>;
+  opcional?: boolean;
+  /** Botões ao lado do campo (ex: "Remover"). */
+  extra?: ReactNode;
 }) {
+  const id = useId();
+  const idAjuda = `${id}-ajuda`;
+  const temAjuda = !!(erro || dica);
+  const filho = isValidElement(children)
+    ? cloneElement(children, {
+        id,
+        "aria-invalid": erro ? true : undefined,
+        "aria-describedby": temAjuda ? idAjuda : undefined,
+      })
+    : children;
   return (
-    <label className={`campo ${erro ? "com-erro" : ""}`}>
-      <span className="rotulo">{rotulo}</span>
-      {children}
-      {erro ? <span className="erro-campo">{erro}</span> : dica && <span className="dica">{dica}</span>}
-    </label>
+    <div className={`campo ${erro ? "com-erro" : ""}`}>
+      <label className="rotulo" htmlFor={id}>
+        {rotulo}
+        {opcional && <span className="opcional"> (opcional)</span>}
+      </label>
+      {extra ? <div className="campo-linha">{filho}{extra}</div> : filho}
+      {erro ? (
+        <span id={idAjuda} className="erro-campo">{erro}</span>
+      ) : (
+        dica && <span id={idAjuda} className="dica">{dica}</span>
+      )}
+    </div>
+  );
+}
+
+/** Resultado de um teste de conexão, anunciado pra leitores de tela. */
+export function Estado({ ok, children }: { ok: boolean | null; children: ReactNode }) {
+  if (ok === null) return null;
+  return (
+    <p className={`estado ${ok ? "bom" : "ruim"}`} role="status">
+      <span aria-hidden>{ok ? "✓" : "!"}</span> {children}
+    </p>
   );
 }
 
@@ -87,23 +137,24 @@ export function Resultados({ titulo, jogo, itens }: {
 }) {
   const falhas = itens.filter((r) => !r.ok).length + (jogo && !jogo.ok ? 1 : 0);
   return (
-    <section className="card">
-      <div className="card-topo">
-        <h2>{titulo}</h2>
+    <Card
+      titulo={titulo}
+      acao={
         <span className={`selo ${falhas ? "ruim" : "bom"}`}>
-          {falhas ? `${falhas} com problema` : "tudo certo"}
+          {falhas ? `${falhas} com problema` : "Tudo certo"}
         </span>
-      </div>
-      <ul className="resultados">
+      }
+    >
+      <ul className="resultados" aria-label={titulo}>
         {jogo && (
           <li>
             <span className="res-plat">Jogo</span>
-            <span>{jogo.ok ? "aberto" : jogo.erro}</span>
-            <span className={jogo.ok ? "ok" : "falha"}>{jogo.ok ? "✓" : "✕"}</span>
+            <span>{jogo.ok ? "Aberto" : jogo.erro}</span>
+            <span className={jogo.ok ? "ok" : "falha"}>{jogo.ok ? "Abriu" : "Falhou"}</span>
           </li>
         )}
         {itens.length === 0 && (
-          <li className="fraco">Ninguém pra chamar: ligue uma plataforma e preencha os contatos.</li>
+          <li className="fraco">Ninguém foi chamado: ligue uma plataforma e preencha os contatos.</li>
         )}
         {itens.map((r, i) => (
           <li key={i}>
@@ -115,10 +166,10 @@ export function Resultados({ titulo, jogo, itens }: {
               <b>{r.contato}</b>
               {r.erro && <span className="fraco"> · {r.erro}</span>}
             </span>
-            <span className={r.ok ? "ok" : "falha"}>{r.ok ? "✓" : "✕"}</span>
+            <span className={r.ok ? "ok" : "falha"}>{r.ok ? "Enviado" : "Falhou"}</span>
           </li>
         ))}
       </ul>
-    </section>
+    </Card>
   );
 }
