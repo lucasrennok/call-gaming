@@ -6,6 +6,7 @@ describe("validações (iguais às do backend)", () => {
   it("aceita WhatsApp formatado", () => {
     expect(normalizarWhatsapp("+55 (19) 99999-9999")).toBe("5519999999999");
     expect(erroDoCampo("whatsapp", "+55 (19) 99999-9999")).toBeNull();
+    expect(erroDoCampo("whatsapp", "123")).toBe("whatsapp"); // código, o texto vem do idioma
   });
 
   it.each([
@@ -55,14 +56,14 @@ describe("formatarMensagem (igual ao backend)", () => {
     ["E aí {nome}, vamos?", "", "X", "E aí, vamos?"],
     ["vou jogar {jogo}", "", "", "vou jogar o jogo"],
   ])("%s", (msg, nome, jogo, esperado) => {
-    expect(formatarMensagem(msg, nome, jogo, agora)).toBe(esperado);
+    expect(formatarMensagem(msg, nome, jogo, "o jogo", agora)).toBe(esperado);
   });
 });
 
 describe("prontidao", () => {
   const base = (): Dados => ({
     config: {
-      jogo: "", jogo_args: "", jogo_nome: "", jogos_recentes: [], intervalo_envio: 2,
+      idioma: "pt", jogo: "", jogo_args: "", jogo_nome: "", jogos_recentes: [], intervalo_envio: 2,
       plataformas: { discord: true, whatsapp: true, instagram: false, email: true },
       email: { smtp_host: "smtp.gmail.com", smtp_port: 587, usuario: "", remetente_nome: "", assunto: "" },
       contatos: [{ ...contatoVazio(), nome: "A", discord_id: "123456789012345678" }],
@@ -72,11 +73,15 @@ describe("prontidao", () => {
     info: { pasta: "", versao: "", login_aberto: false, sessao_navegador: false },
   });
 
+  it("formata em inglês com o texto de jogo do idioma", () => {
+    expect(formatarMensagem("I'll play {jogo}", "", "", "the game")).toBe("I'll play the game");
+  });
+
   it("diz o que falta em cada plataforma", () => {
     const d = base();
-    expect(prontidao(d, "discord").falta).toMatch(/token/);
-    expect(prontidao(d, "email").falta).toMatch(/senha de app/);
-    expect(prontidao(d, "whatsapp").falta).toMatch(/login/);
+    expect(prontidao(d, "discord").falta).toBe("token");
+    expect(prontidao(d, "email").falta).toBe("email");
+    expect(prontidao(d, "whatsapp").falta).toBe("login");
     d.segredos.discord_bot_token = true;
     expect(prontidao(d, "discord")).toEqual({ pronto: true });
     d.info.sessao_navegador = true;

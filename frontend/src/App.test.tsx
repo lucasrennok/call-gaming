@@ -3,9 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { _resetarToken, contatoVazio, type Dados } from "./api";
 
-function dados(): Dados {
+function dados(idioma: "" | "pt" | "en" = "pt"): Dados {
   return {
     config: {
+      idioma,
       jogo: "C:\\Games\\Valorant.exe",
       jogo_args: "",
       jogo_nome: "",
@@ -34,14 +35,16 @@ const json = (corpo: unknown, status = 200) =>
   new Response(JSON.stringify(corpo), { status, headers: { "Content-Type": "application/json" } });
 
 let chamadas: { url: string; init?: RequestInit }[] = [];
+let idiomaSalvo: "" | "pt" | "en" = "pt";
 
 beforeEach(() => {
   _resetarToken();
   chamadas = [];
+  idiomaSalvo = "pt";
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     chamadas.push({ url, init });
     if (url === "/api/sessao") return json({ token: "t" });
-    if (url === "/api/config" && (!init?.method || init.method === "GET")) return json(dados());
+    if (url === "/api/config" && (!init?.method || init.method === "GET")) return json(dados(idiomaSalvo));
     if (url === "/api/config" && init?.method === "PUT") {
       const d = dados();
       d.config = JSON.parse(init.body as string);
@@ -162,5 +165,48 @@ describe("tela Jogar: trocar jogo", () => {
     await waitFor(() => expect(screen.getByRole("heading", { name: "CS" })).toBeTruthy());
     const put = chamadas.find((c) => c.url === "/api/config" && c.init?.method === "PUT")!;
     expect(JSON.parse(put.init!.body as string).jogo).toBe("steam://rungameid/730");
+  });
+});
+
+describe("idioma", () => {
+  it("troca pra inglês pelo seletor e salva a escolha", async () => {
+    render(<App />);
+    await screen.findByRole("heading", { name: "Valorant" });
+    fireEvent.change(screen.getByLabelText("Idioma"), { target: { value: "en" } });
+    expect(await screen.findByRole("button", { name: "Call the squad and play" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Settings" })).toBeTruthy();
+    expect(document.documentElement.lang).toBe("en");
+    const put = chamadas.find((c) => c.url === "/api/config" && c.init?.method === "PUT")!;
+    expect(JSON.parse(put.init!.body as string).idioma).toBe("en");
+    expect((put.init!.headers as Record<string, string>)["Accept-Language"]).toBe("en");
+  });
+
+  it("abre em inglês quando o idioma salvo é inglês", async () => {
+    idiomaSalvo = "en";
+    render(<App />);
+    expect(await screen.findByText("Today we're playing")).toBeTruthy();
+    expect(screen.getByText(/1 message will be sent/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Your email and app password are missing/ })).toBeTruthy();
+  });
+
+  it("na primeira vez usa o idioma do navegador e salva", async () => {
+    idiomaSalvo = "";
+    vi.spyOn(navigator, "language", "get").mockReturnValue("pt-BR");
+    vi.spyOn(navigator, "languages", "get").mockReturnValue(["pt-BR"]);
+    render(<App />);
+    expect(await screen.findByText("Hoje vai de")).toBeTruthy();
+    const put = chamadas.find((c) => c.url === "/api/config" && c.init?.method === "PUT")!;
+    expect(JSON.parse(put.init!.body as string).idioma).toBe("pt");
+    vi.restoreAllMocks();
+  });
+
+  it("erros dos campos aparecem no idioma escolhido", async () => {
+    idiomaSalvo = "en";
+    render(<App />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Contacts" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Amigo" }));
+    const zap = screen.getByLabelText(/WhatsApp/) as HTMLInputElement;
+    fireEvent.change(zap, { target: { value: "123" } });
+    expect(document.getElementById(zap.getAttribute("aria-describedby")!)?.textContent).toMatch(/country code/);
   });
 });
