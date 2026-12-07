@@ -15,6 +15,7 @@ callgaming = "callgaming.app:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]  # acha o pacote callgaming rodando só "pytest" (como no CI)
 markers = ["seguranca: testes das proteções de segurança"]
 addopts = "-q"
 
