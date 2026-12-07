@@ -2,6 +2,7 @@
 .env
 .env.*
 *.pem
+!.env.example
 
 # Python
 __pycache__/
