@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { api, type Dados } from "./api";
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { api, definirIdiomaApi, type Dados } from "./api";
+import { IDIOMAS, ProvedorIdioma, TEXTOS, idiomaDoNavegador, type Idioma } from "./i18n";
 import { Jogar } from "./componentes/Jogar";
 import { Contatos } from "./componentes/Contatos";
 import { Configuracoes } from "./componentes/Configuracoes";
@@ -10,14 +11,11 @@ export type Avisar = (texto: string, erro?: boolean) => void;
 /** Ir pra uma aba e, se quiser, rolar até uma seção dela. */
 export type IrPara = (aba: Aba, secao?: string) => void;
 
-const ABAS: { id: Aba; nome: string }[] = [
-  { id: "jogar", nome: "Jogar" },
-  { id: "contatos", nome: "Contatos" },
-  { id: "config", nome: "Configurações" },
-];
+const ABAS: Aba[] = ["jogar", "contatos", "config"];
 
 export default function App() {
   const [dados, setDados] = useState<Dados | null>(null);
+  const [idioma, setIdioma] = useState<Idioma>(idiomaDoNavegador);
   const [erro, setErro] = useState("");
   const [aba, setAba] = useState<Aba>("jogar");
   const [sujo, setSujo] = useState(false);
@@ -25,13 +23,37 @@ export default function App() {
   const [desligado, setDesligado] = useState(false);
   const secaoPendente = useRef<string | null>(null);
   const botoesAba = useRef<Record<Aba, HTMLButtonElement | null>>({ jogar: null, contatos: null, config: null });
+  const idSeletor = useId();
+  const t = TEXTOS[idioma];
 
   const avisar: Avisar = useCallback((texto, ehErro = false) => {
     setAviso({ texto, erro: ehErro, id: Date.now() });
   }, []);
 
+  // idioma: o pedido de erro sai traduzido e o <html lang> acompanha (leitores de tela)
   useEffect(() => {
-    api.carregar().then(setDados).catch((e: Error) => setErro(e.message));
+    definirIdiomaApi(idioma);
+    document.documentElement.lang = IDIOMAS.find((i) => i.id === idioma)!.html;
+  }, [idioma]);
+
+  useEffect(() => {
+    definirIdiomaApi(idioma);
+    api
+      .carregar()
+      .then(async (d) => {
+        if (d.config.idioma) {
+          setIdioma(d.config.idioma);
+          setDados(d);
+          return;
+        }
+        // primeira vez: guarda o idioma do navegador (o backend troca as mensagens padrão)
+        const escolhido = idiomaDoNavegador();
+        setIdioma(escolhido);
+        setDados(await api.salvar({ ...d.config, idioma: escolhido }).catch(() => d));
+      })
+      .catch((e: Error) => setErro(e.message));
+    // só na primeira carga
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -55,7 +77,7 @@ export default function App() {
   }, [aba]);
 
   const irPara: IrPara = (nova, secao) => {
-    if (nova !== aba && sujo && !window.confirm("Você tem alterações não salvas. Sair mesmo assim?")) return;
+    if (nova !== aba && sujo && !window.confirm(t.confirmarSairSujo)) return;
     if (nova !== aba) setSujo(false);
     secaoPendente.current = secao ?? null;
     if (nova === aba && secao) {
@@ -65,9 +87,26 @@ export default function App() {
     setAba(nova);
   };
 
+  const trocarIdioma = async (novo: Idioma) => {
+    if (sujo && !window.confirm(t.confirmarSairSujo)) return;
+    setSujo(false);
+    definirIdiomaApi(novo);
+    if (!dados) return setIdioma(novo);
+    try {
+      // salva primeiro: o backend troca as mensagens padrão pro idioma novo, e a aba
+      // remonta (key) já com os dados e os textos novos juntos
+      const novos = await api.salvar({ ...dados.config, idioma: novo });
+      setDados(novos);
+      setIdioma(novo);
+    } catch (e) {
+      setIdioma(novo);
+      avisar((e as Error).message, true);
+    }
+  };
+
   // setas ←/→, Home e End entre as abas (padrão de acessibilidade pra tabs)
   const teclaNasAbas = (e: KeyboardEvent) => {
-    const i = ABAS.findIndex((a) => a.id === aba);
+    const i = ABAS.indexOf(aba);
     const destino =
       e.key === "ArrowRight" ? ABAS[(i + 1) % ABAS.length]
       : e.key === "ArrowLeft" ? ABAS[(i - 1 + ABAS.length) % ABAS.length]
@@ -76,77 +115,90 @@ export default function App() {
       : null;
     if (!destino) return;
     e.preventDefault();
-    irPara(destino.id);
-    botoesAba.current[destino.id]?.focus();
+    irPara(destino);
+    botoesAba.current[destino]?.focus();
   };
 
   const desligar = async () => {
-    if (sujo && !window.confirm("Você tem alterações não salvas. Fechar mesmo assim?")) return;
-    if (!window.confirm("Fechar o callGaming? Pra abrir de novo, rode o app outra vez.")) return;
+    if (sujo && !window.confirm(t.confirmarFecharSujo)) return;
+    if (!window.confirm(t.confirmarFechar)) return;
     await api.desligar().catch(() => undefined);
     setDesligado(true);
   };
 
   if (desligado) {
-    return <main className="centro">O callGaming foi fechado. Pode fechar esta aba.</main>;
+    return <main className="centro">{t.fechado}</main>;
   }
   if (erro) {
     return (
       <main className="centro">
         <p role="alert">{erro}</p>
-        <p className="fraco">Confira se o callGaming está aberto e tente de novo.</p>
-        <button className="btn" onClick={() => window.location.reload()}>Tentar de novo</button>
+        <p className="fraco">{t.semConexao}</p>
+        <button className="btn" onClick={() => window.location.reload()}>{t.tentarDeNovo}</button>
       </main>
     );
   }
-  if (!dados) return <main className="centro fraco" aria-busy="true">Carregando…</main>;
+  if (!dados) return <main className="centro fraco" aria-busy="true">{t.carregando}</main>;
 
   const props = { dados, onDados: setDados, avisar, onSujo: setSujo, irPara };
 
   return (
-    <>
-      <a className="pular" href="#conteudo">Pular para o conteúdo</a>
+    <ProvedorIdioma idioma={idioma}>
+      <a className="pular" href="#conteudo">{t.pularConteudo}</a>
       <header className="topo">
         <div className="marca">
           <span className="logo" aria-hidden>cg</span>
           <span className="marca-nome">callGaming</span>
         </div>
-        <nav aria-label="Seções">
-          <div className="abas" role="tablist" aria-label="Seções do app" onKeyDown={teclaNasAbas}>
+        <nav aria-label={t.secoesApp}>
+          <div className="abas" role="tablist" aria-label={t.secoesApp} onKeyDown={teclaNasAbas}>
             {ABAS.map((a) => (
               <button
-                key={a.id}
-                ref={(el) => { botoesAba.current[a.id] = el; }}
-                id={`aba-${a.id}`}
+                key={a}
+                ref={(el) => { botoesAba.current[a] = el; }}
+                id={`aba-${a}`}
                 role="tab"
-                aria-selected={aba === a.id}
+                aria-selected={aba === a}
                 aria-controls="conteudo"
-                tabIndex={aba === a.id ? 0 : -1}
-                className={aba === a.id ? "ativa" : ""}
-                onClick={() => irPara(a.id)}
+                tabIndex={aba === a ? 0 : -1}
+                className={aba === a ? "ativa" : ""}
+                onClick={() => irPara(a)}
               >
-                {a.nome}
+                {t.abas[a]}
               </button>
             ))}
           </div>
         </nav>
-        <button className="btn fantasma desligar" onClick={desligar}>
-          Fechar app
-        </button>
+        <div className="topo-direita">
+          <label htmlFor={idSeletor} className="sr-only">{t.idioma}</label>
+          <span className="globo" aria-hidden>🌐</span>
+          <select
+            id={idSeletor}
+            className="seletor-idioma"
+            value={idioma}
+            onChange={(e) => trocarIdioma(e.target.value as Idioma)}
+          >
+            {IDIOMAS.map((i) => (
+              <option key={i.id} value={i.id} lang={i.html}>{i.nome}</option>
+            ))}
+          </select>
+          <button className="btn fantasma" onClick={desligar}>{t.fecharApp}</button>
+        </div>
       </header>
 
       <main id="conteudo" tabIndex={-1}>
-        <div className="conteudo" role="tabpanel" aria-labelledby={`aba-${aba}`}>
+        {/* key: ao trocar de idioma a aba remonta com os textos/padrões novos */}
+        <div className="conteudo" role="tabpanel" aria-labelledby={`aba-${aba}`} key={`${aba}-${idioma}`}>
           {aba === "jogar" && <Jogar {...props} />}
           {aba === "contatos" && (
             <>
-              <h1 className="titulo-pagina">Contatos</h1>
+              <h1 className="titulo-pagina">{t.abas.contatos}</h1>
               <Contatos {...props} />
             </>
           )}
           {aba === "config" && (
             <>
-              <h1 className="titulo-pagina">Configurações</h1>
+              <h1 className="titulo-pagina">{t.abas.config}</h1>
               <Configuracoes {...props} />
             </>
           )}
@@ -154,6 +206,6 @@ export default function App() {
       </main>
 
       <Toast aviso={aviso} />
-    </>
+    </ProvedorIdioma>
   );
 }

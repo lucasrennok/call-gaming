@@ -99,7 +99,9 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline-offs
 }
 .abas button:hover { color: var(--texto); background: var(--card-2); }
 .abas button.ativa { background: var(--pri-claro); color: var(--pri); font-weight: 650; }
-.desligar { margin-left: auto; }
+.topo-direita { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.globo { font-size: 16px; }
+.seletor-idioma { width: auto; min-height: 40px; padding: 6px 10px; font-size: 14px; }
 
 .conteudo { max-width: 800px; margin: 0 auto; padding: 24px 20px 130px; display: grid; gap: 16px; }
 main:focus { outline: none; }
@@ -317,6 +319,11 @@ details.avancado[open] summary { margin-bottom: 16px; }
 @media (max-width: 680px) {
   .topo { flex-wrap: wrap; }
   .topo nav { order: 3; width: 100%; }
+  .marca { flex: 1; }
+  .globo { display: none; }
+  .topo { gap: 10px; }
+  .topo-direita .btn { padding: 8px 10px; }
+  .seletor-idioma { max-width: 116px; }
   .abas { width: 100%; }
   .abas button { flex: 1; padding: 8px; }
   .plats, .grade, .contato-form { grid-template-columns: 1fr; }
@@ -331,3 +338,7 @@ details.avancado[open] summary { margin-bottom: 16px; }
 }
 
 .titulo-pagina { margin: 0 0 -4px; font-size: 26px; letter-spacing: -.3px; }
+
+@media (max-width: 420px) {
+  .marca-nome { display: none; } /* fica só o logo pra caber tudo numa linha */
+}
