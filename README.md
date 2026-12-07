@@ -1,5 +1,7 @@
 # callGaming
 
+**Português** · [English](README.en.md)
+
 Chama a galera pra jogar com um clique: manda mensagem no **Discord**, **WhatsApp**, **Instagram** e **email** e abre o jogo.
 
 Tudo roda no seu PC: um backend em Python (FastAPI) faz os envios e um painel web (React) serve pra configurar, em `http://127.0.0.1:8765`.
@@ -27,6 +29,7 @@ Pra fechar, use **Fechar app** no painel.
 - **Intervalo entre mensagens:** pausa entre uma pessoa e outra (0 a 30 s).
 - **Testes de conexão:** botão pra conferir o token do Discord (mostra o nome do bot) e o login do email, sem mandar nada.
 - A tela inicial mostra o que falta pra cada plataforma funcionar e leva direto pra onde resolver.
+- **Idioma:** o painel funciona em português e inglês (seletor no topo). Na primeira vez ele usa o idioma do navegador.
 
 ### Onde ficam os dados
 
@@ -76,8 +79,6 @@ cd frontend && npm run typecheck && npm test
 
 \* CodeQL e dependency review só rodam em repositório público (em privado precisam do GitHub Advanced Security).
 
-O Dependabot (`.github/dependabot.yml`) abre PRs semanais atualizando as dependências.
-
 ## Segurança da API local
 
 - escuta só em `127.0.0.1`;
@@ -92,9 +93,9 @@ O Dependabot (`.github/dependabot.yml`) abre PRs semanais atualizando as depend�
 ```
 backend/
   callgaming/   api.py (rotas e proteções) · app.py (inicia) · config.py (config.json + .env)
-                envios.py (Discord, email) · navegador.py (WhatsApp, Instagram) · jogo.py
+                envios.py (Discord, email) · navegador.py (WhatsApp, Instagram) · jogo.py · i18n.py
   tests/
 frontend/
-  src/          App.tsx · api.ts · validar.ts · componentes/ (Jogar, Contatos, Configurações)
+  src/          App.tsx · api.ts · i18n.tsx (textos pt/en) · validar.ts · componentes/
 .github/workflows/
 ```
