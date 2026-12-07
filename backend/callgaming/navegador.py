@@ -14,7 +14,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from callgaming.config import Config, pasta_dados
-from callgaming.envios import Resultado, destinos, falhar_todos, sorteia, tentar
+from callgaming.envios import Resultado, destinos, falhar_todos, pausa, sorteia, tentar
 
 log = logging.getLogger("callgaming")
 
@@ -28,6 +28,12 @@ _login_aberto = threading.Event()
 
 def perfil(cfg: Config) -> Path:
     return Path(cfg.perfil_dir) if cfg.perfil_dir else pasta_dados() / "perfil_navegador"
+
+
+def sessao_salva(cfg: Config) -> bool:
+    """Se já existe um perfil com dados (ou seja, já fez login alguma vez)."""
+    pasta = perfil(cfg)
+    return pasta.is_dir() and any(pasta.iterdir())
 
 
 def login_aberto() -> bool:
@@ -94,10 +100,10 @@ def _instagram(page, url: str, texto: str) -> None:
 def enviar_navegador(cfg: Config, saida: list[Resultado]) -> None:
     tarefas = []
     if cfg.plataformas.whatsapp:
-        tarefas += [("whatsapp", c, lambda pg, c=c: _whatsapp(pg, c.whatsapp, sorteia(cfg)))
+        tarefas += [("whatsapp", c, lambda pg, c=c: _whatsapp(pg, c.whatsapp, sorteia(cfg, c)))
                     for c in destinos(cfg, "whatsapp")]
     if cfg.plataformas.instagram:
-        tarefas += [("instagram", c, lambda pg, c=c: _instagram(pg, c.instagram_url, sorteia(cfg)))
+        tarefas += [("instagram", c, lambda pg, c=c: _instagram(pg, c.instagram_url, sorteia(cfg, c)))
                     for c in destinos(cfg, "instagram")]
     if not tarefas:
         return
@@ -118,7 +124,8 @@ def enviar_navegador(cfg: Config, saida: list[Resultado]) -> None:
         with sync_playwright() as p:
             ctx = abrir_contexto(p, cfg, headless=not cfg.mostrar_navegador)
             page = ctx.pages[0] if ctx.pages else ctx.new_page()
-            for plat, c, fn in tarefas:
+            for i, (plat, c, fn) in enumerate(tarefas):
+                pausa(cfg, i)
                 tentar(saida, plat, c, lambda fn=fn: fn(page))
             ctx.close()
     except Exception as e:

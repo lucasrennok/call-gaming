@@ -9,15 +9,19 @@ import contextlib
 import json
 import logging
 import random
+import re
 import smtplib
 import ssl
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
+from datetime import datetime
 from email.message import EmailMessage
 from email.utils import formataddr
 
 from callgaming.config import SEGREDO_DISCORD, SEGREDO_SMTP, Config, Contato
+from callgaming.jogo import nome_amigavel
 
 log = logging.getLogger("callgaming")
 
@@ -28,8 +32,33 @@ CAMPO = {"discord": "discord_id", "whatsapp": "whatsapp",
 Resultado = dict  # {"plataforma", "contato", "ok", "erro"}
 
 
-def sorteia(cfg: Config) -> str:
-    return random.choice(cfg.mensagens) if cfg.mensagens else "Bora jogar?"  # nosec B311
+VARIAVEIS = ("{nome}", "{jogo}", "{hora}")
+
+
+def formatar(msg: str, cfg: Config, contato: Contato | None = None, agora: datetime | None = None) -> str:
+    """Troca {nome}, {jogo} e {hora}. Só substituição de texto: nada de str.format."""
+    valores = {
+        "{nome}": contato.nome if contato else "",
+        "{jogo}": nome_amigavel(cfg.jogo, cfg.jogo_nome) or "o jogo",
+        "{hora}": (agora or datetime.now()).strftime("%H:%M"),
+    }
+    for chave, valor in valores.items():
+        msg = msg.replace(chave, valor)
+    msg = re.sub(r" {2,}", " ", msg)          # "Bora  !" quando {nome} fica vazio
+    msg = re.sub(r" +([,.!?;:])", r"\1", msg)
+    msg = re.sub(r",\s*([!?.])", r"\1", msg)   # "Bora,!" -> "Bora!"
+    return msg.strip()
+
+
+def sorteia(cfg: Config, contato: Contato | None = None) -> str:
+    base = random.choice(cfg.mensagens) if cfg.mensagens else "Bora jogar?"  # nosec B311
+    return formatar(base, cfg, contato)
+
+
+def pausa(cfg: Config, indice: int) -> None:
+    """Espera entre um envio e outro (nunca antes do primeiro)."""
+    if indice > 0 and cfg.intervalo_envio:
+        time.sleep(cfg.intervalo_envio)
 
 
 def destinos(cfg: Config, plataforma: str) -> list[Contato]:
@@ -56,11 +85,12 @@ def falhar_todos(saida: list[Resultado], plataforma: str, alvos: list[Contato], 
 
 # ---------------------------------------------------------------- Discord
 
-def discord_api(token: str, caminho: str, dados: dict, abrir=urllib.request.urlopen) -> dict:
+def discord_api(token: str, caminho: str, dados: dict | None, abrir=urllib.request.urlopen,
+                metodo: str = "POST") -> dict:
     req = urllib.request.Request(  # URL fixa https
         DISCORD_API + caminho,
-        data=json.dumps(dados).encode("utf-8"),
-        method="POST",
+        data=None if dados is None else json.dumps(dados).encode("utf-8"),
+        method=metodo,
         headers={
             "Authorization": f"Bot {token}",
             "Content-Type": "application/json",
@@ -95,10 +125,19 @@ def enviar_discord(cfg: Config, segredos: dict, saida: list[Resultado],
 
     def um(c: Contato) -> None:
         canal = discord_api(token, "/users/@me/channels", {"recipient_id": c.discord_id}, abrir)
-        discord_api(token, f"/channels/{canal['id']}/messages", {"content": sorteia(cfg)}, abrir)
+        discord_api(token, f"/channels/{canal['id']}/messages", {"content": sorteia(cfg, c)}, abrir)
 
-    for c in alvos:
+    for i, c in enumerate(alvos):
+        pausa(cfg, i)
         tentar(saida, "discord", c, lambda c=c: um(c))
+
+
+def testar_discord(token: str, abrir=urllib.request.urlopen) -> str:
+    """Confere o token e devolve o nome do bot."""
+    if not token:
+        raise RuntimeError("token do bot não configurado")
+    eu = discord_api(token, "/users/@me", None, abrir, metodo="GET")
+    return eu.get("global_name") or eu.get("username") or "bot"
 
 
 # ------------------------------------------------------------------ Email
@@ -138,7 +177,7 @@ def enviar_email(cfg: Config, segredos: dict, saida: list[Resultado]) -> None:
         m["From"] = formataddr((cfg.email.remetente_nome, cfg.email.usuario))
         m["To"] = c.email
         m["Subject"] = cfg.email.assunto or "Bora jogar?"
-        m.set_content(sorteia(cfg))
+        m.set_content(sorteia(cfg, c))
         smtp.send_message(m)
 
     try:
@@ -147,3 +186,17 @@ def enviar_email(cfg: Config, segredos: dict, saida: list[Resultado]) -> None:
     finally:
         with contextlib.suppress(Exception):
             smtp.quit()
+
+
+def testar_email(cfg: Config, senha: str) -> None:
+    """Só conecta e faz login, sem mandar nada."""
+    if not (cfg.email.usuario and cfg.email.smtp_host and senha):
+        raise RuntimeError("preencha seu email e a senha de app")
+    try:
+        smtp = conectar_smtp(cfg, senha)
+    except smtplib.SMTPAuthenticationError:
+        raise RuntimeError("login recusado (no Gmail use uma senha de app)") from None
+    except Exception as e:
+        raise RuntimeError(f"não conectou no servidor de email: {str(e)[:200]}") from None
+    with contextlib.suppress(Exception):
+        smtp.quit()
