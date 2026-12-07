@@ -9,9 +9,18 @@ export interface Contato {
   email: string;
 }
 
+export interface JogoSalvo {
+  nome: string;
+  caminho: string;
+  args: string;
+}
+
 export interface Config {
   jogo: string;
   jogo_args: string;
+  jogo_nome: string;
+  jogos_recentes: JogoSalvo[];
+  intervalo_envio: number;
   plataformas: Record<Plataforma, boolean>;
   email: {
     smtp_host: string;
@@ -30,7 +39,7 @@ export interface Config {
 export interface Dados {
   config: Config;
   segredos: { discord_bot_token: boolean; smtp_senha: boolean };
-  info: { pasta: string; versao: string; login_aberto: boolean };
+  info: { pasta: string; versao: string; login_aberto: boolean; sessao_navegador: boolean };
 }
 
 export interface Resultado {
@@ -51,11 +60,17 @@ export interface NovosSegredos {
   smtp_senha?: string;
 }
 
+export interface TesteConexao {
+  ok: boolean;
+  erro?: string;
+  bot?: string;
+}
+
 export const PLATAFORMAS: { id: Plataforma; nome: string; campo: keyof Contato; como: string }[] = [
-  { id: "discord", nome: "Discord", campo: "discord_id", como: "DM pelo bot" },
-  { id: "whatsapp", nome: "WhatsApp", campo: "whatsapp", como: "navegador invisível" },
-  { id: "instagram", nome: "Instagram", campo: "instagram_url", como: "navegador invisível" },
-  { id: "email", nome: "Email", campo: "email", como: "SMTP" },
+  { id: "discord", nome: "Discord", campo: "discord_id", como: "DM pelo seu bot" },
+  { id: "whatsapp", nome: "WhatsApp", campo: "whatsapp", como: "WhatsApp Web em segundo plano" },
+  { id: "instagram", nome: "Instagram", campo: "instagram_url", como: "Direct em segundo plano" },
+  { id: "email", nome: "Email", campo: "email", como: "pela sua conta de email" },
 ];
 
 export const contatoVazio = (): Contato => ({
@@ -115,6 +130,8 @@ export const api = {
   enviar: () => chamar<{ resultados: Resultado[] }>("POST", "/api/enviar"),
   jogar: (chamarGalera: boolean) => chamar<RespostaJogar>("POST", "/api/jogar", { chamar: chamarGalera }),
   login: () => chamar<{ ok: boolean }>("POST", "/api/login"),
+  testarDiscord: () => chamar<TesteConexao>("POST", "/api/testar/discord"),
+  testarEmail: () => chamar<TesteConexao>("POST", "/api/testar/email"),
   desligar: () => chamar<{ ok: boolean }>("POST", "/api/desligar"),
 };
 
