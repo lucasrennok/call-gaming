@@ -20,6 +20,14 @@ Tudo roda no seu PC: um backend em Python (FastAPI) faz os envios e um painel we
 
 Pra fechar, use **Fechar app** no painel.
 
+### O que dá pra configurar
+
+- **Jogo:** caminho, argumentos e um nome. Os últimos 10 jogos usados ficam salvos e dá pra trocar direto na tela inicial.
+- **Mensagens:** uma por linha, sorteadas pra cada pessoa. Aceitam `{nome}` (nome do contato), `{jogo}` e `{hora}`, com prévia.
+- **Intervalo entre mensagens:** pausa entre uma pessoa e outra (0 a 30 s).
+- **Testes de conexão:** botão pra conferir o token do Discord (mostra o nome do bot) e o login do email, sem mandar nada.
+- A tela inicial mostra o que falta pra cada plataforma funcionar e leva direto pra onde resolver.
+
 ### Onde ficam os dados
 
 Em `%LOCALAPPDATA%\callGaming` (Windows) ou `~/.callgaming`:
@@ -67,6 +75,8 @@ cd frontend && npm run typecheck && npm test
 | `gerar-app.yml` | manual | roda o CI, empacota com PyInstaller, testa o executável e publica em Artifacts |
 
 \* CodeQL e dependency review só rodam em repositório público (em privado precisam do GitHub Advanced Security).
+
+O Dependabot (`.github/dependabot.yml`) abre PRs semanais atualizando as dependências.
 
 ## Segurança da API local
 
