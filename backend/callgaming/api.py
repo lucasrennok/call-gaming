@@ -18,6 +18,7 @@ import mimetypes
 import os
 import secrets
 import sys
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -141,6 +142,10 @@ def enviar_tudo(cfg: Config, segredos: dict) -> list[dict]:
     return saida
 
 
+def _desligar_em_1s(desligar: Callable[[], None]) -> None:
+    threading.Timer(1.0, desligar).start()
+
+
 def criar_app(
     armazem: Armazem | None = None,
     porta: int = PORTA_PADRAO,
@@ -154,6 +159,7 @@ def criar_app(
     apagar: Callable[[Path, Path | None], list[str]] = dados.apagar_dados,
     desinstalar: Callable[[bool], None] = dados.agendar_desinstalacao,
     eh_executavel: Callable[[], bool] = dados.eh_executavel,
+    desligar_depois: Callable[[Callable[[], None]], None] | None = None,
     web: Path | None | bool = True,
 ) -> FastAPI:
     armazem = armazem or Armazem()
@@ -302,8 +308,9 @@ def criar_app(
                 desinstalar(pedido.apagar_dados)
         except RuntimeError as e:
             raise HTTPException(409, str(e)) from None
+        # responde ANTES de desligar (senão o navegador vê "failed to fetch")
         if app.state.desligar:
-            app.state.desligar()
+            (desligar_depois or _desligar_em_1s)(app.state.desligar)
         return {"ok": True}
 
     @app.post("/api/login")

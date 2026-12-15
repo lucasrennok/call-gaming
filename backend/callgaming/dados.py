@@ -12,12 +12,12 @@ Tudo que o callGaming cria fica na pasta de dados (``%LOCALAPPDATA%\\callGaming`
 
 from __future__ import annotations
 
-import base64
 import logging
 import os
 import shutil
 import subprocess  # nosec B404 - só para o .exe se apagar depois de fechar
 import sys
+import tempfile
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -108,34 +108,80 @@ def apagar_dados(pasta: Path, perfil_extra: Path | None = None) -> list[str]:
 
 # ------------------------------------------------------------- desinstalar
 
-# Roda escondido depois que o app fecha: espera o processo sair (o Windows não
-# deixa apagar um .exe em uso), apaga o .exe e, se pedido, a pasta de dados.
-# Os caminhos chegam por variáveis de ambiente, que o script só LÊ: um caminho
-# com espaço, aspas ou "$" nunca vira código.
+# Roda escondido depois que o app fecha. Detalhes que importam no Windows:
+# - o .exe de arquivo único são DOIS processos (o lançador do PyInstaller, que
+#   segura o arquivo .exe, e o Python dentro dele): espera os dois saírem;
+# - os caminhos chegam por variáveis de ambiente, que o script só LÊ: um caminho
+#   com espaço, aspas, "&" ou "$" nunca vira código;
+# - roda de um arquivo .ps1 temporário (que se apaga no fim) em vez de
+#   "-EncodedCommand", que antivírus costumam bloquear;
+# - se não conseguir apagar algo, deixa o motivo em %TEMP%\callgaming-desinstalar.txt.
 SCRIPT_DESINSTALAR = r"""
-Wait-Process -Id ([int]$env:CALLGAMING_PID) -ErrorAction SilentlyContinue
+$ErrorActionPreference = 'SilentlyContinue'
+foreach ($processo in ($env:CALLGAMING_PIDS -split ',')) {
+    if ($processo) { Wait-Process -Id ([int]$processo) -Timeout 60 }
+}
+$falhas = @()
 foreach ($alvo in @($env:CALLGAMING_EXE, $env:CALLGAMING_DADOS)) {
     if (-not $alvo) { continue }
-    for ($i = 0; $i -lt 40; $i++) {
+    $apagado = $false
+    $motivo = ''
+    $tentativas = 120
+    if ($env:CALLGAMING_TENTATIVAS) { $tentativas = [int]$env:CALLGAMING_TENTATIVAS }
+    for ($i = 0; $i -lt $tentativas; $i++) {
+        if (-not (Test-Path -LiteralPath $alvo)) { $apagado = $true; break }
         try {
-            if (Test-Path -LiteralPath $alvo) {
-                Remove-Item -LiteralPath $alvo -Recurse -Force -ErrorAction Stop
-            }
-            break
-        } catch { Start-Sleep -Milliseconds 500 }
+            Remove-Item -LiteralPath $alvo -Recurse -Force -ErrorAction Stop
+        } catch {
+            $motivo = $_.Exception.Message
+            Start-Sleep -Milliseconds 500
+        }
     }
+    if (-not $apagado) { $falhas += ($alvo + ' -> ' + $motivo) }
 }
+if ($falhas.Count -gt 0) {
+    $falhas | Out-File -LiteralPath $env:CALLGAMING_RELATORIO -Encoding utf8
+} else {
+    Remove-Item -LiteralPath $env:CALLGAMING_RELATORIO -Force
+}
+Remove-Item -LiteralPath $PSCommandPath -Force
 """
 
+RELATORIO_DESINSTALAR = "callgaming-desinstalar.txt"
 
-def comando_desinstalar(exe: Path, dados: Path | None, pid: int) -> tuple[list[str], dict[str, str]]:
-    """Comando do PowerShell e o ambiente com os caminhos."""
-    codificado = base64.b64encode(SCRIPT_DESINSTALAR.encode("utf-16-le")).decode("ascii")
-    comando = ["powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden",
-               "-EncodedCommand", codificado]
-    ambiente = {**os.environ, "CALLGAMING_PID": str(pid), "CALLGAMING_EXE": str(exe),
-                "CALLGAMING_DADOS": str(dados) if dados else ""}
-    return comando, ambiente
+
+def processos_do_app() -> list[int]:
+    """O processo atual e, no .exe de arquivo único, o lançador que segura o .exe."""
+    processos = [os.getpid()]
+    if eh_executavel():
+        processos.append(os.getppid())
+    return processos
+
+
+def comando_desinstalar(exe: Path, dados: Path | None, processos: list[int],
+                        pasta_temp: Path | None = None) -> tuple[list[str], dict[str, str], Path]:
+    """Grava o script num .ps1 temporário e devolve (comando, ambiente, script)."""
+    temp = Path(pasta_temp or tempfile.gettempdir())
+    descritor, nome = tempfile.mkstemp(prefix="callgaming-desinstalar-", suffix=".ps1", dir=temp)
+    with os.fdopen(descritor, "w", encoding="utf-8-sig", newline="\r\n") as arquivo:
+        arquivo.write(SCRIPT_DESINSTALAR)
+    script = Path(nome)
+    comando = ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+               "-WindowStyle", "Hidden", "-File", str(script)]
+    ambiente = {
+        **os.environ,
+        "CALLGAMING_PIDS": ",".join(str(p) for p in processos),
+        "CALLGAMING_EXE": str(exe),
+        "CALLGAMING_DADOS": str(dados) if dados else "",
+        "CALLGAMING_RELATORIO": str(temp / RELATORIO_DESINSTALAR),
+    }
+    return comando, ambiente, script
+
+
+# Windows: processo solto do app (continua depois que ele fecha), sem janela
+DETACHED_PROCESS = 0x00000008
+CREATE_NEW_PROCESS_GROUP = 0x00000200
+CREATE_BREAKAWAY_FROM_JOB = 0x01000000
 
 
 def agendar_desinstalacao(apagar_dados_tambem: bool) -> None:
@@ -144,9 +190,15 @@ def agendar_desinstalacao(apagar_dados_tambem: bool) -> None:
     if exe is None:
         raise RuntimeError("só no executável")
     dados = pasta_dados() if apagar_dados_tambem else None
+    comando, ambiente, script = comando_desinstalar(exe, dados, processos_do_app())
+    log.info("desinstalação agendada: exe=%s dados=%s script=%s", exe, dados or "-", script)
     if dados:
         fechar_log(dados)
-    extra = {"creationflags": 0x00000008 | 0x08000000} if os.name == "nt" else {}  # DETACHED + NO_WINDOW
-    comando, ambiente = comando_desinstalar(exe, dados, os.getpid())
-    subprocess.Popen(comando, env=ambiente, stdin=subprocess.DEVNULL,  # nosec B603 B607
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True, **extra)
+    base = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+    opcoes = dict(env=ambiente, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                  stderr=subprocess.DEVNULL, close_fds=True)
+    try:
+        # sai de um "job" do Windows, se houver, pra não morrer junto com o app
+        subprocess.Popen(comando, creationflags=base | CREATE_BREAKAWAY_FROM_JOB, **opcoes)  # nosec B603 B607
+    except OSError:
+        subprocess.Popen(comando, creationflags=base, **opcoes)  # nosec B603 B607
