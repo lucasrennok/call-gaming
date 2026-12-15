@@ -94,6 +94,25 @@ jobs:
           curl -sf -H "X-Token: $TOKEN" http://127.0.0.1:8765/api/config > /dev/null
           curl -sf -X POST -H "X-Token: $TOKEN" http://127.0.0.1:8765/api/desligar
           echo "executável OK"
+          
+        - name: Testar a desinstalação do executável
+          if: runner.os == 'Windows'
+          working-directory: backend
+          env:
+            CALLGAMING_DATA: ${{ runner.temp }}/dados-desinstalar
+          run: |
+            EXE="$RUNNER_TEMP/callGaming-teste.exe"
+            cp dist/callGaming.exe "$EXE"
+            "$EXE" --sem-navegador &
+            for i in $(seq 1 40); do curl -sf http://127.0.0.1:8765/ >/dev/null && break; sleep 0.5; done
+            TOKEN=$(curl -sf http://127.0.0.1:8765/api/sessao | python -c "import sys,json;print(json.load(sys.stdin)['token'])")
+            curl -sf -X POST -H "X-Token: $TOKEN" -H "Content-Type: application/json" \
+              -d '{"confirmar":true,"apagar_dados":true}' http://127.0.0.1:8765/api/desinstalar
+            for i in $(seq 1 60); do [ ! -e "$EXE" ] && [ ! -e "$CALLGAMING_DATA" ] && break; sleep 1; done
+            cat "$TEMP/callgaming-desinstalar.txt" 2>/dev/null || true
+            test ! -e "$EXE" || { echo "::error::o .exe não foi apagado"; exit 1; }
+            test ! -e "$CALLGAMING_DATA" || { echo "::error::a pasta de dados não foi apagada"; exit 1; }
+            echo "desinstalação OK"
 
       - uses: actions/upload-artifact@v4
         with:
