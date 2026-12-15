@@ -115,13 +115,33 @@ def apagar_dados(pasta: Path, perfil_extra: Path | None = None) -> list[str]:
 #   com espaço, aspas, "&" ou "$" nunca vira código;
 # - roda de um arquivo .ps1 temporário (que se apaga no fim) em vez de
 #   "-EncodedCommand", que antivírus costumam bloquear;
-# - se não conseguir apagar algo, deixa o motivo em %TEMP%\callgaming-desinstalar.txt.
+# - registra cada etapa em %TEMP%\callgaming-desinstalar.txt; se tudo der certo, apaga o
+#   registro, senão ele fica lá com o motivo.
 SCRIPT_DESINSTALAR = r"""
 $ErrorActionPreference = 'SilentlyContinue'
-foreach ($processo in ($env:CALLGAMING_PIDS -split ',')) {
-    if ($processo) { Wait-Process -Id ([int]$processo) -Timeout 60 }
+$relatorio = $env:CALLGAMING_RELATORIO
+function Anotar($texto) {
+    (Get-Date -Format 'HH:mm:ss.fff') + ' ' + $texto | Out-File -LiteralPath $relatorio -Append -Encoding utf8
 }
-$falhas = @()
+Remove-Item -LiteralPath $relatorio -Force
+Anotar ('inicio; processos=' + $env:CALLGAMING_PIDS)
+Anotar ('exe=' + $env:CALLGAMING_EXE + '; dados=' + $env:CALLGAMING_DADOS)
+foreach ($processo in ($env:CALLGAMING_PIDS -split ',')) {
+    if (-not $processo) { continue }
+    $p = Get-Process -Id ([int]$processo)
+    if ($p) {
+        Anotar ('esperando processo ' + $processo + ' (' + $p.ProcessName + ')')
+        Wait-Process -Id ([int]$processo) -Timeout 60
+        if (Get-Process -Id ([int]$processo)) {
+            Anotar ('processo ' + $processo + ' continua aberto depois de 60 s')
+        } else {
+            Anotar ('processo ' + $processo + ' fechou')
+        }
+    } else {
+        Anotar ('processo ' + $processo + ' ja tinha fechado')
+    }
+}
+$falhas = 0
 foreach ($alvo in @($env:CALLGAMING_EXE, $env:CALLGAMING_DADOS)) {
     if (-not $alvo) { continue }
     $apagado = $false
@@ -133,17 +153,16 @@ foreach ($alvo in @($env:CALLGAMING_EXE, $env:CALLGAMING_DADOS)) {
         try {
             Remove-Item -LiteralPath $alvo -Recurse -Force -ErrorAction Stop
         } catch {
+            if ($motivo -ne $_.Exception.Message) { Anotar ('tentativa ' + $i + ': ' + $_.Exception.Message) }
             $motivo = $_.Exception.Message
             Start-Sleep -Milliseconds 500
         }
     }
-    if (-not $apagado) { $falhas += ($alvo + ' -> ' + $motivo) }
+    if ($apagado) { Anotar ('apagado: ' + $alvo) }
+    else { Anotar ('NAO APAGOU: ' + $alvo + ' -> ' + $motivo); $falhas++ }
 }
-if ($falhas.Count -gt 0) {
-    $falhas | Out-File -LiteralPath $env:CALLGAMING_RELATORIO -Encoding utf8
-} else {
-    Remove-Item -LiteralPath $env:CALLGAMING_RELATORIO -Force
-}
+Anotar ('fim; falhas=' + $falhas)
+if ($falhas -eq 0) { Remove-Item -LiteralPath $relatorio -Force }
 Remove-Item -LiteralPath $PSCommandPath -Force
 """
 
