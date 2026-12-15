@@ -19,6 +19,26 @@ from callgaming.i18n import t
 
 log = logging.getLogger("callgaming")
 
+# O jogo abre antes e fica na frente: sem isso o Chromium deixa a página do envio
+# em câmera lenta (timers e renderização de janela em segundo plano).
+ARGS_CHROMIUM = [
+    "--disable-blink-features=AutomationControlled",
+    "--disable-background-timer-throttling",
+    "--disable-backgrounding-occluded-windows",
+    "--disable-renderer-backgrounding",
+]
+
+# Quanto esperar (ms) o texto aparecer na caixa e a mensagem sair
+ESPERA_TEXTO = 20000
+ESPERA_ENVIO = 20000
+
+# JS que lê o texto da última caixa de mensagem que bate com o seletor
+_TEXTO_DA_CAIXA = """sel => {
+    const caixas = document.querySelectorAll(sel);
+    const caixa = caixas[caixas.length - 1];
+    return caixa ? caixa.innerText.trim() : null;
+}"""
+
 UA_PADRAO = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
              "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 
@@ -62,7 +82,7 @@ def abrir_contexto(p, cfg: Config, headless: bool):
         viewport={"width": 1280, "height": 800},
         locale="pt-BR",
         ignore_default_args=["--enable-automation"],
-        args=["--disable-blink-features=AutomationControlled"],
+        args=ARGS_CHROMIUM,
     )
     try:
         return p.chromium.launch_persistent_context(str(pasta), **opcoes)
@@ -74,28 +94,67 @@ def abrir_contexto(p, cfg: Config, headless: bool):
         return p.chromium.launch_persistent_context(str(pasta), **opcoes)
 
 
+def _esperar(page, condicao_js: str, seletor: str, timeout: int) -> bool:
+    """Espera a condição sobre o texto da caixa; False se o tempo acabar."""
+    try:
+        page.wait_for_function(condicao_js, arg=seletor, timeout=timeout)
+        return True
+    except Exception:
+        return False
+
+
+def _caixa_com_texto(seletor: str) -> str:
+    return f"sel => {{ const t = ({_TEXTO_DA_CAIXA})(sel); return t !== null && t.length > 0; }}"
+
+
+def _caixa_vazia(seletor: str) -> str:
+    return f"sel => {{ const t = ({_TEXTO_DA_CAIXA})(sel); return t !== null && t.length === 0; }}"
+
+
 def _whatsapp(page, numero: str, texto: str) -> None:
     page.goto(f"https://web.whatsapp.com/send?phone={quote(numero)}&text={quote(texto)}")
-    caixa = 'footer div[contenteditable="true"]'
-    page.wait_for_selector(f"{caixa}, canvas[aria-label], div[data-ref]", timeout=90000)
-    if page.locator(caixa).count() == 0:
+    seletor = 'footer div[contenteditable="true"]'
+    page.wait_for_selector(f"{seletor}, canvas[aria-label], div[data-ref]", timeout=90000)
+    if page.locator(seletor).count() == 0:
         raise RuntimeError(t("whatsapp_deslogado"))
-    page.wait_for_timeout(1500)
-    page.keyboard.press("Enter")
-    page.wait_for_timeout(2500)
+    caixa = page.locator(seletor).last
+
+    # 1. espera o WhatsApp pôr o texto do link na caixa; se não puser, digita
+    if not _esperar(page, _caixa_com_texto(seletor), seletor, ESPERA_TEXTO):
+        caixa.click()
+        page.keyboard.type(texto, delay=20)
+
+    # 2. envia e confirma: a caixa esvazia quando a mensagem sai
+    caixa.press("Enter")
+    if not _esperar(page, _caixa_vazia(seletor), seletor, ESPERA_ENVIO):
+        raise RuntimeError(t("whatsapp_nao_enviou"))
+
+    # 3. espera o reloginho de "enviando" sumir antes de fechar o navegador
+    try:
+        page.wait_for_selector('[data-icon="msg-time"]', state="detached", timeout=ESPERA_ENVIO + 10000)
+    except Exception:
+        raise RuntimeError(t("whatsapp_nao_enviou")) from None
+    page.wait_for_timeout(1000)
 
 
 def _instagram(page, url: str, texto: str) -> None:
     page.goto(url)
-    page.wait_for_timeout(3000)
-    if "/accounts/login" in page.url or "/challenge" in page.url:
-        raise RuntimeError(t("instagram_login"))
-    caixa = page.locator('div[role="textbox"]').last
-    caixa.wait_for(timeout=60000)
+    seletor = 'div[role="textbox"]'
+    try:
+        page.wait_for_selector(seletor, timeout=60000)
+    except Exception:
+        if "/accounts/login" in page.url or "/challenge" in page.url:
+            raise RuntimeError(t("instagram_login")) from None
+        raise
+    caixa = page.locator(seletor).last
     caixa.click()
     page.keyboard.type(texto, delay=25)
-    page.keyboard.press("Enter")
-    page.wait_for_timeout(2500)
+    if not _esperar(page, _caixa_com_texto(seletor), seletor, ESPERA_TEXTO):
+        raise RuntimeError(t("instagram_nao_enviou"))
+    caixa.press("Enter")
+    if not _esperar(page, _caixa_vazia(seletor), seletor, ESPERA_ENVIO):
+        raise RuntimeError(t("instagram_nao_enviou"))
+    page.wait_for_timeout(2500)  # o Instagram não mostra "enviando"; dá tempo de sair
 
 
 def enviar_navegador(cfg: Config, saida: list[Resultado]) -> None:
