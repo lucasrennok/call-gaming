@@ -9,12 +9,12 @@ import socket
 import sys
 import threading
 import webbrowser
-from logging.handlers import RotatingFileHandler
 
 import uvicorn
 
 from callgaming.api import PORTA_PADRAO, criar_app
 from callgaming.config import Armazem, pasta_dados
+from callgaming.dados import abrir_log, configurar_chromium
 
 
 def configurar_log() -> None:
@@ -25,10 +25,9 @@ def configurar_log() -> None:
         sys.stdout = open(os.devnull, "w")  # noqa: SIM115
     if sys.stderr is None:
         sys.stderr = open(os.devnull, "w")  # noqa: SIM115
-    arquivo = RotatingFileHandler(pasta / "callgaming.log", maxBytes=1_000_000, backupCount=2,
-                                  encoding="utf-8")
-    logging.basicConfig(level=logging.INFO, handlers=[arquivo, logging.StreamHandler()],
+    logging.basicConfig(level=logging.INFO, handlers=[logging.StreamHandler()],
                         format="%(asctime)s %(levelname)s %(message)s")
+    abrir_log(pasta)
 
 
 def porta_ocupada(porta: int) -> bool:
@@ -44,6 +43,7 @@ def main(argv: list[str] | None = None) -> None:
     args = ap.parse_args(argv)
 
     configurar_log()
+    configurar_chromium()
     url = f"http://127.0.0.1:{args.porta}/"
     if porta_ocupada(args.porta):  # já tem um aberto: só mostra
         webbrowser.open(url)
