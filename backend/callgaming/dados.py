@@ -12,7 +12,6 @@ Tudo que o callGaming cria fica na pasta de dados (``%LOCALAPPDATA%\\callGaming`
 
 from __future__ import annotations
 
-import locale
 import logging
 import os
 import shutil
@@ -208,40 +207,30 @@ CREATE_NEW_PROCESS_GROUP = 0x00000200
 CREATE_BREAKAWAY_FROM_JOB = 0x01000000
 
 
-def _ler_saida(arquivo: Path) -> str:
-    """No Windows a saída pode vir na codificação do sistema, não em UTF-8."""
-    bruto = arquivo.read_bytes()
-    try:
-        return bruto.decode("utf-8").strip()
-    except UnicodeDecodeError:
-        return bruto.decode(locale.getpreferredencoding(False), errors="replace").strip()
-
-
-def lancar_script(comando: list[str], ambiente: dict[str, str], saida: Path,
-                  espera: float = 2.0) -> subprocess.Popen:
-    """Lança o script solto do app, guardando o que ele escrever em ``saida``.
+def lancar_script(comando: list[str], ambiente: dict[str, str], espera: float = 2.0) -> subprocess.Popen:
+    """Lança o script solto do app.
 
     Espera ``espera`` segundos: o script começa esperando o app fechar, então se
     ele já terminou nesse tempo é porque deu erro, e isso vai pro log do app.
+    A saída não é guardada em arquivo: o script não conseguiria apagar um arquivo
+    que ele mesmo mantém aberto, e ele ficaria sobrando no PC.
     """
     base = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
-    with open(saida, "wb") as arquivo:
-        opcoes = dict(env=ambiente, stdin=subprocess.DEVNULL, stdout=arquivo,
-                      stderr=subprocess.STDOUT, close_fds=True)
-        try:
-            # sai de um "job" do Windows, se houver, pra não morrer junto com o app
-            processo = subprocess.Popen(comando, creationflags=base | CREATE_BREAKAWAY_FROM_JOB,  # nosec B603 B607
-                                        **opcoes)
-        except (OSError, ValueError):
-            processo = subprocess.Popen(comando, creationflags=base, **opcoes)  # nosec B603 B607
+    opcoes = dict(env=ambiente, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                  stderr=subprocess.DEVNULL, close_fds=True)
+    try:
+        # sai de um "job" do Windows, se houver, pra não morrer junto com o app
+        processo = subprocess.Popen(comando, creationflags=base | CREATE_BREAKAWAY_FROM_JOB,  # nosec B603 B607
+                                    **opcoes)
+    except (OSError, ValueError):
+        processo = subprocess.Popen(comando, creationflags=base, **opcoes)  # nosec B603 B607
     time.sleep(espera)
     codigo = processo.poll()
     if codigo is None:
         log.info("script de desinstalação rodando (pid %s)", processo.pid)
     else:
-        texto = _ler_saida(saida)
-        log.error("script de desinstalação terminou na hora (código %s): %s",
-                  codigo, texto[:3000] or "sem saída")
+        log.error("script de desinstalação terminou na hora (código %s); veja %s",
+                  codigo, ambiente.get("CALLGAMING_RELATORIO", "o registro"))
     return processo
 
 
@@ -253,6 +242,6 @@ def agendar_desinstalacao(apagar_dados_tambem: bool) -> None:
     dados = pasta_dados() if apagar_dados_tambem else None
     comando, ambiente, script = comando_desinstalar(exe, dados, processos_do_app())
     log.info("desinstalação agendada: exe=%s dados=%s script=%s", exe, dados or "-", script)
-    lancar_script(comando, ambiente, script.with_suffix(".saida.txt"))
+    lancar_script(comando, ambiente)
     if dados:
         fechar_log(dados)
