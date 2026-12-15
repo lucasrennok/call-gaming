@@ -4,6 +4,8 @@ import logging
 import os
 import subprocess
 import sys
+import time
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -232,3 +234,51 @@ def test_script_deixa_relatorio_quando_nao_consegue_apagar(tmp_path):
         segura.close()
     relatorio = tmp_path / dados.RELATORIO_DESINSTALAR
     assert relatorio.exists() and "callGaming.exe" in relatorio.read_text(encoding="utf-8-sig")
+
+
+# --------------------------------------------- lançamento do script (o que falhava no .exe)
+
+def test_script_que_morre_na_hora_vai_pro_log(tmp_path, caplog):
+    caplog.set_level(logging.INFO, logger="callgaming")
+    comando = [sys.executable, "-c", "print('erro de propósito'); raise SystemExit(3)"]
+    dados.lancar_script(comando, dict(os.environ), tmp_path / "saida.txt", espera=1.5)
+    assert "terminou na hora (código 3)" in caplog.text
+    assert "erro de propósito" in caplog.text
+
+
+def test_script_rodando_fica_registrado(tmp_path, caplog):
+    caplog.set_level(logging.INFO, logger="callgaming")
+    comando = [sys.executable, "-c", "import time; time.sleep(3)"]
+    processo = dados.lancar_script(comando, dict(os.environ), tmp_path / "saida.txt", espera=0.5)
+    assert "script de desinstalação rodando" in caplog.text
+    processo.wait()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="o script de desinstalação é PowerShell (roda no CI Windows)")
+def test_script_lancado_por_um_app_que_fecha_logo_em_seguida(tmp_path):
+    """Imita o .exe: um processo lança o script do mesmo jeito que o app e fecha na hora."""
+    exe = tmp_path / "callGaming.exe"
+    exe.write_bytes(b"MZ")
+    pasta = tmp_path / "dados"
+    pasta.mkdir()
+    encher(pasta)
+    raiz = str(Path(__file__).resolve().parents[1])
+    app = (
+        "import sys, os; sys.path.insert(0, sys.argv[1])\n"
+        "from pathlib import Path\n"
+        "from callgaming import dados\n"
+        "temp = Path(sys.argv[2])\n"
+        "c, a, s = dados.comando_desinstalar(Path(sys.argv[3]), Path(sys.argv[4]), [os.getpid()], temp)\n"
+        "dados.lancar_script(c, a, s.with_suffix('.saida.txt'), espera=0.5)\n"
+    )
+    subprocess.run([sys.executable, "-c", app, raiz, str(tmp_path), str(exe), str(pasta)],
+                   check=True, timeout=60)
+    for _ in range(120):
+        if not exe.exists() and not pasta.exists():
+            break
+        time.sleep(0.5)
+    registro = tmp_path / dados.RELATORIO_DESINSTALAR
+    detalhe = registro.read_text(encoding="utf-8-sig") if registro.exists() else "sem registro"
+    saidas = [p.read_text(errors="replace") for p in tmp_path.glob("*.saida.txt")]
+    assert not exe.exists(), f"registro: {detalhe} | saída: {saidas}"
+    assert not pasta.exists(), f"registro: {detalhe} | saída: {saidas}"
