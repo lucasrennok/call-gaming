@@ -33,12 +33,40 @@ Pra fechar, use **Fechar app** no painel.
 
 ### Onde ficam os dados
 
-Em `%LOCALAPPDATA%\callGaming` (Windows) ou `~/.callgaming`:
+Tudo fica **só no seu computador**, em `%LOCALAPPDATA%\callGaming` (no Windows, normalmente `C:\Users\<você>\AppData\Local\callGaming`; no Linux/Mac, `~/.callgaming`). **Não** fica na pasta do `.exe`. Pra abrir, cole `%LOCALAPPDATA%\callGaming` na barra do Explorador de Arquivos. O caminho também aparece no painel em **Configurações → Seus dados**.
 
-- `config.json`: jogo, contatos, mensagens;
-- `.env`: token do bot e senha do email (**nunca** volta pro navegador, nunca vai pro git);
-- `perfil_navegador/`: sessão do WhatsApp/Instagram;
-- `callgaming.log`: erros.
+| O quê | Arquivo/pasta | Tem |
+|---|---|---|
+| Configurações | `config.json` | jogo, jogos recentes, contatos, mensagens, idioma |
+| Senhas e tokens | `.env` | token do bot e senha do email (**nunca** volta pro navegador, nunca vai pro git) |
+| Sessão do navegador | `perfil_navegador/` | login do WhatsApp/Instagram, cookies, histórico e cache |
+| Registros de erro | `callgaming.log` | erros, pra ajudar a achar problemas |
+| Navegador baixado (só no `.exe`) | `navegador-chromium/` | o Chromium usado pro WhatsApp/Instagram |
+
+Além disso:
+
+- `%TEMP%\_MEI…`: o `.exe` se descompacta aí toda vez que abre e o próprio app apaga ao fechar. Não guarda nada seu.
+- Rodando pelo código, o Chromium fica em `%LOCALAPPDATA%\ms-playwright`, a pasta padrão do Playwright, que outros programas também podem usar.
+- Pra usar outra pasta de dados (pra testar, por exemplo), defina a variável `CALLGAMING_DATA` antes de abrir o app.
+
+### Apagar seus dados
+
+Em **Configurações → Seus dados → Apagar todos os dados**, digite `APAGAR` pra confirmar. Isso apaga contatos, mensagens, senhas, a sessão do WhatsApp/Instagram (cookies, histórico e cache) e os registros. O app continua instalado e volta ao começo. Só o Chromium baixado é mantido, porque ele é programa, não dado seu.
+
+Dá pra fazer o mesmo na mão: feche o app e apague a pasta `%LOCALAPPDATA%\callGaming`.
+
+### Desinstalar
+
+No `.exe`, vá em **Configurações → Desinstalar** e escolha:
+
+- **Só o app:** apaga o `callGaming.exe` e mantém suas configurações, pra usar de novo se reinstalar.
+- **App e todos os dados:** apaga o `.exe` e a pasta `%LOCALAPPDATA%\callGaming` inteira, com senhas, sessão do navegador, registros e o Chromium baixado. Não fica nada pra trás.
+
+Depois de digitar `DESINSTALAR` pra confirmar, o app fecha e termina a remoção sozinho em segundo plano. O Windows não deixa apagar um programa enquanto ele está aberto, por isso a remoção acontece logo depois que ele fecha.
+
+Na mão: feche o app, apague o `callGaming.exe` e, se quiser remover tudo, a pasta `%LOCALAPPDATA%\callGaming`. Se você usou uma versão antiga do `.exe` (antes do Chromium ficar dentro da pasta de dados), o navegador baixado pode estar em `%LOCALAPPDATA%\ms-playwright`. Apague essa pasta também, se nenhum outro programa seu usa o Playwright.
+
+Rodando pelo código: use **Apagar todos os dados** e depois apague a pasta do projeto (inclui o `.venv` e o `node_modules`).
 
 ## Rodar pelo código-fonte
 
@@ -148,7 +176,7 @@ cd frontend && npm run typecheck && npm test
 ```
 backend/
   callgaming/   api.py (rotas e proteções) · app.py (inicia) · config.py (config.json + .env)
-                envios.py (Discord, email) · navegador.py (WhatsApp, Instagram) · jogo.py · i18n.py
+                envios.py (Discord, email) · navegador.py (WhatsApp, Instagram) · jogo.py · i18n.py · dados.py (apagar/desinstalar)
   tests/
 frontend/
   src/          App.tsx · api.ts · i18n.tsx (textos pt/en) · validar.ts · componentes/

@@ -33,12 +33,40 @@ To quit, use **Close app** in the panel.
 
 ### Where your data lives
 
-In `%LOCALAPPDATA%\callGaming` (Windows) or `~/.callgaming`:
+Everything stays **only on your computer**, in `%LOCALAPPDATA%\callGaming` (on Windows, usually `C:\Users\<you>\AppData\Local\callGaming`; on Linux/Mac, `~/.callgaming`). It is **not** next to the `.exe`. To open it, paste `%LOCALAPPDATA%\callGaming` into File Explorer's address bar. The path is also shown in the panel under **Settings → Your data**.
 
-- `config.json`: game, contacts, messages, language;
-- `.env`: bot token and email password (**never** sent back to the browser, never goes to git);
-- `perfil_navegador/`: WhatsApp/Instagram session;
-- `callgaming.log`: errors.
+| What | File/folder | Contains |
+|---|---|---|
+| Settings | `config.json` | game, recent games, contacts, messages, language |
+| Passwords and tokens | `.env` | bot token and email password (**never** sent back to the browser, never goes to git) |
+| Browser session | `perfil_navegador/` | WhatsApp/Instagram login, cookies, history and cache |
+| Error logs | `callgaming.log` | errors, to help track down problems |
+| Downloaded browser (`.exe` only) | `navegador-chromium/` | the Chromium used for WhatsApp/Instagram |
+
+Also:
+
+- `%TEMP%\_MEI…`: the `.exe` unpacks itself there every time it opens and the app deletes it when it closes. Nothing of yours is kept there.
+- When running from source, Chromium lives in `%LOCALAPPDATA%\ms-playwright`, Playwright's default folder, which other programs may also use.
+- To use a different data folder (for testing, for example), set the `CALLGAMING_DATA` variable before opening the app.
+
+### Delete your data
+
+In **Settings → Your data → Delete all data**, type `DELETE` to confirm. It deletes contacts, messages, passwords, the WhatsApp/Instagram session (cookies, history and cache) and the logs. The app stays installed and starts over. Only the downloaded Chromium is kept, since it's a program, not your data.
+
+You can do the same by hand: close the app and delete the `%LOCALAPPDATA%\callGaming` folder.
+
+### Uninstall
+
+In the `.exe`, go to **Settings → Uninstall** and choose:
+
+- **Just the app:** deletes `callGaming.exe` and keeps your settings, so you can use them again if you reinstall.
+- **App and all data:** deletes the `.exe` and the whole `%LOCALAPPDATA%\callGaming` folder, including passwords, browser session, logs and the downloaded Chromium. Nothing is left behind.
+
+After you type `UNINSTALL` to confirm, the app closes and finishes the removal by itself in the background. Windows doesn't allow deleting a program while it's open, so the removal happens right after it closes.
+
+By hand: close the app, delete `callGaming.exe` and, to remove everything, the `%LOCALAPPDATA%\callGaming` folder. If you used an older `.exe` (from before Chromium moved into the data folder), the downloaded browser may be in `%LOCALAPPDATA%\ms-playwright`. Delete that folder too, if none of your other programs use Playwright.
+
+When running from source: use **Delete all data**, then delete the project folder (including `.venv` and `node_modules`).
 
 ## Run from source
 
@@ -148,7 +176,7 @@ cd frontend && npm run typecheck && npm test
 ```
 backend/
   callgaming/   api.py (routes and protections) · app.py (startup) · config.py (config.json + .env)
-                envios.py (Discord, email) · navegador.py (WhatsApp, Instagram) · jogo.py · i18n.py
+                envios.py (Discord, email) · navegador.py (WhatsApp, Instagram) · jogo.py · i18n.py · dados.py (delete/uninstall)
   tests/
 frontend/
   src/          App.tsx · api.ts · i18n.tsx (pt/en texts) · validar.ts · componentes/
