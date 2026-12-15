@@ -240,10 +240,10 @@ def test_script_deixa_relatorio_quando_nao_consegue_apagar(tmp_path):
 
 def test_script_que_morre_na_hora_vai_pro_log(tmp_path, caplog):
     caplog.set_level(logging.INFO, logger="callgaming")
-    comando = [sys.executable, "-c", "print('erro de propósito'); raise SystemExit(3)"]
+    comando = [sys.executable, "-c", "print('erro de proposito'); raise SystemExit(3)"]
     dados.lancar_script(comando, dict(os.environ), tmp_path / "saida.txt", espera=1.5)
     assert "terminou na hora (código 3)" in caplog.text
-    assert "erro de propósito" in caplog.text
+    assert "erro de proposito" in caplog.text
 
 
 def test_script_rodando_fica_registrado(tmp_path, caplog):
@@ -282,3 +282,15 @@ def test_script_lancado_por_um_app_que_fecha_logo_em_seguida(tmp_path):
     saidas = [p.read_text(errors="replace") for p in tmp_path.glob("*.saida.txt")]
     assert not exe.exists(), f"registro: {detalhe} | saída: {saidas}"
     assert not pasta.exists(), f"registro: {detalhe} | saída: {saidas}"
+
+
+def test_saida_em_outra_codificacao(tmp_path):
+    arquivo = tmp_path / "saida.txt"
+    arquivo.write_bytes("propósito".encode("cp1252"))
+    assert dados._ler_saida(arquivo).startswith("prop")
+
+
+def test_nao_usa_detached_process():
+    """DETACHED_PROCESS deixa o powershell.exe sem console, e ele fecha na hora sem fazer nada."""
+    assert not hasattr(dados, "DETACHED_PROCESS")
+    assert "-WindowStyle" not in dados.comando_desinstalar(Path("x.exe"), None, [], None)[0]
