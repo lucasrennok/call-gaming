@@ -21,6 +21,8 @@ export default function App() {
   const [sujo, setSujo] = useState(false);
   const [aviso, setAviso] = useState<Aviso | null>(null);
   const [desligado, setDesligado] = useState(false);
+  const [mensagemFinal, setMensagemFinal] = useState("");
+  const [versao, setVersao] = useState(0); // muda pra remontar a aba (ex: depois de apagar os dados)
   const secaoPendente = useRef<string | null>(null);
   const botoesAba = useRef<Record<Aba, HTMLButtonElement | null>>({ jogar: null, contatos: null, config: null });
   const idSeletor = useId();
@@ -126,8 +128,8 @@ export default function App() {
     setDesligado(true);
   };
 
-  if (desligado) {
-    return <main className="centro">{t.fechado}</main>;
+  if (desligado || mensagemFinal) {
+    return <main className="centro" role="status">{mensagemFinal || t.fechado}</main>;
   }
   if (erro) {
     return (
@@ -141,6 +143,10 @@ export default function App() {
   if (!dados) return <main className="centro fraco" aria-busy="true">{t.carregando}</main>;
 
   const props = { dados, onDados: setDados, avisar, onSujo: setSujo, irPara };
+  const reiniciar = () => {
+    setSujo(false);
+    setVersao((v) => v + 1);
+  };
 
   return (
     <ProvedorIdioma idioma={idioma}>
@@ -188,7 +194,7 @@ export default function App() {
 
       <main id="conteudo" tabIndex={-1}>
         {/* key: ao trocar de idioma a aba remonta com os textos/padrões novos */}
-        <div className="conteudo" role="tabpanel" aria-labelledby={`aba-${aba}`} key={`${aba}-${idioma}`}>
+        <div className="conteudo" role="tabpanel" aria-labelledby={`aba-${aba}`} key={`${aba}-${idioma}-${versao}`}>
           {aba === "jogar" && <Jogar {...props} />}
           {aba === "contatos" && (
             <>
@@ -199,7 +205,7 @@ export default function App() {
           {aba === "config" && (
             <>
               <h1 className="titulo-pagina">{t.abas.config}</h1>
-              <Configuracoes {...props} />
+              <Configuracoes {...props} onReiniciar={reiniciar} onEncerrado={setMensagemFinal} />
             </>
           )}
         </div>

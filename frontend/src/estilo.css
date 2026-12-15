@@ -59,7 +59,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 a { color: var(--pri); text-underline-offset: 2px; }
-code { font-size: 13px; background: var(--card-2); padding: 1px 6px; border-radius: 6px; word-break: break-all; }
+code { font-size: 13px; background: var(--card-2); padding: 1px 6px; border-radius: 6px; overflow-wrap: anywhere; }
 .fraco { color: var(--fraco); }
 .pequeno { font-size: 14px; }
 .centro { min-height: 100vh; display: grid; place-content: center; gap: 12px; text-align: center; padding: 24px; }
@@ -342,3 +342,28 @@ details.avancado[open] summary { margin-bottom: 16px; }
 @media (max-width: 420px) {
   .marca-nome { display: none; } /* fica só o logo pra caber tudo numa linha */
 }
+
+/* ---------- seus dados / desinstalar ---------- */
+.linha-caminho { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.caminho-dados { flex: 1; min-width: 200px; padding: 8px 10px; }
+.lista-dados { margin: 0 0 18px; padding-left: 20px; color: var(--fraco); font-size: 15px; display: grid; gap: 4px; }
+.lista-dados b { color: var(--texto); }
+.zona-perigo {
+  border: 1px solid color-mix(in srgb, var(--ruim) 45%, var(--borda)); border-radius: 12px;
+  padding: 16px; background: color-mix(in srgb, var(--ruim) 4%, var(--card));
+}
+.zona-perigo h3 { margin: 0 0 4px; font-size: 16px; color: var(--ruim-texto); }
+.zona-perigo > p { margin: 0 0 12px; }
+.btn.perigo-forte { background: var(--card); border-color: var(--ruim); color: var(--ruim-texto); font-weight: 650; }
+.btn.perigo-forte:hover:not(:disabled) { background: var(--ruim); color: #fff; }
+.btn.perigo-forte:disabled { opacity: .5; cursor: not-allowed; }
+.confirmar { display: grid; gap: 10px; max-width: 420px; }
+.confirmar-botoes { display: flex; gap: 8px; }
+.opcoes { border: 0; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
+.opcao {
+  display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; cursor: pointer;
+  border: 1px solid var(--borda); border-radius: 12px; background: var(--card);
+}
+.opcao.marcada { border-color: var(--ruim); }
+.opcao input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--ruim); flex: none; }
+.opcao > span { display: grid; gap: 2px; }

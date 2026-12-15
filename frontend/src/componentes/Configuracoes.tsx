@@ -4,12 +4,15 @@ import type { Avisar } from "../App";
 import { useIdioma } from "../i18n";
 import { formatarMensagem, nomeDoJogo } from "../validar";
 import { BarraSalvar, Campo, Card, Estado, Ponto, Resultados } from "./ui";
+import { SeusDados } from "./SeusDados";
 
 interface Props {
   dados: Dados;
   onDados: (d: Dados) => void;
   avisar: Avisar;
   onSujo: (s: boolean) => void;
+  onReiniciar: () => void;
+  onEncerrado: (mensagem: string) => void;
 }
 
 const PROVEDORES = [
@@ -21,11 +24,11 @@ const PROVEDORES = [
 
 const VARIAVEIS = ["{nome}", "{jogo}", "{hora}"];
 
-const SECOES = ["jogo", "mensagens", "discord", "email", "whatsapp", "teste"] as const;
+const SECOES = ["jogo", "mensagens", "discord", "email", "whatsapp", "teste", "dados"] as const;
 
 type Segredo = keyof NovosSegredos;
 
-export function Configuracoes({ dados, onDados, avisar, onSujo }: Props) {
+export function Configuracoes({ dados, onDados, avisar, onSujo, onReiniciar, onEncerrado }: Props) {
   const { t } = useIdioma();
   const [cfg, setCfg] = useState<Config>(dados.config);
   const [mensagens, setMensagens] = useState(dados.config.mensagens.join("\n"));
@@ -379,6 +382,16 @@ export function Configuracoes({ dados, onDados, avisar, onSujo }: Props) {
       </Card>
       {teste && <Resultados titulo={t.resultadoTeste} itens={teste} />}
 
+      <SeusDados
+        dados={dados}
+        avisar={avisar}
+        onApagado={(novos) => {
+          onDados(novos);
+          onReiniciar();
+        }}
+        onEncerrado={onEncerrado}
+      />
+
       <details className="card avancado">
         <summary>{t.avancado}</summary>
         <div className="grade">
@@ -390,7 +403,7 @@ export function Configuracoes({ dados, onDados, avisar, onSujo }: Props) {
           </Campo>
         </div>
         <p className="fraco pequeno">
-          {t.dadosEm(<code>{dados.info.pasta}</code>, dados.info.versao)}
+          {t.versao(dados.info.versao)}
         </p>
       </details>
 
