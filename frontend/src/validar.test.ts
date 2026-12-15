@@ -70,7 +70,7 @@ describe("prontidao", () => {
       mensagens: [], mostrar_navegador: false, perfil_dir: "", user_agent: "",
     },
     segredos: { discord_bot_token: false, smtp_senha: false },
-    info: { pasta: "", versao: "", login_aberto: false, sessao_navegador: false },
+    info: { pasta: "", versao: "", login_aberto: false, sessao_navegador: false, executavel: false, caminho_exe: "" },
   });
 
   it("formata em inglês com o texto de jogo do idioma", () => {

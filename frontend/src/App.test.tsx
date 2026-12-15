@@ -27,7 +27,7 @@ function dados(idioma: "" | "pt" | "en" = "pt"): Dados {
       user_agent: "",
     },
     segredos: { discord_bot_token: true, smtp_senha: false },
-    info: { pasta: "C:\\dados", versao: "2.0.0", login_aberto: false, sessao_navegador: false },
+    info: { pasta: "C:\\dados", versao: "2.0.0", login_aberto: false, sessao_navegador: false, executavel: false, caminho_exe: "" },
   };
 }
 
@@ -36,21 +36,35 @@ const json = (corpo: unknown, status = 200) =>
 
 let chamadas: { url: string; init?: RequestInit }[] = [];
 let idiomaSalvo: "" | "pt" | "en" = "pt";
+let ehExecutavel = false;
 
 beforeEach(() => {
   _resetarToken();
   chamadas = [];
   idiomaSalvo = "pt";
+  ehExecutavel = false;
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     chamadas.push({ url, init });
     if (url === "/api/sessao") return json({ token: "t" });
-    if (url === "/api/config" && (!init?.method || init.method === "GET")) return json(dados(idiomaSalvo));
+    if (url === "/api/config" && (!init?.method || init.method === "GET")) {
+      const d = dados(idiomaSalvo);
+      d.info.executavel = ehExecutavel;
+      d.info.caminho_exe = ehExecutavel ? "C:\\Jogos\\callGaming.exe" : "";
+      return json(d);
+    }
     if (url === "/api/config" && init?.method === "PUT") {
       const d = dados();
       d.config = JSON.parse(init.body as string);
       return json(d);
     }
     if (url === "/api/testar/discord") return json({ ok: true, bot: "MeuBot" });
+    if (url === "/api/dados/apagar") {
+      const d = dados(idiomaSalvo);
+      d.config.contatos = [];
+      d.segredos = { discord_bot_token: false, smtp_senha: false };
+      return json({ ...d, apagados: [".env", "config.json"] });
+    }
+    if (url === "/api/desinstalar") return json({ ok: true });
     if (url === "/api/jogar") {
       return json({
         jogo: { ok: true, erro: "" },
@@ -208,5 +222,65 @@ describe("idioma", () => {
     const zap = screen.getByLabelText(/WhatsApp/) as HTMLInputElement;
     fireEvent.change(zap, { target: { value: "123" } });
     expect(document.getElementById(zap.getAttribute("aria-describedby")!)?.textContent).toMatch(/country code/);
+  });
+});
+
+describe("seus dados", () => {
+  const abrirConfig = async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Configurações" }));
+  };
+
+  it("mostra onde ficam os dados e o que é guardado", async () => {
+    await abrirConfig();
+    expect(screen.getByText("C:\\dados")).toBeTruthy();
+    expect(screen.getByText(/token do bot e senha do email/)).toBeTruthy();
+  });
+
+  it("só apaga depois de digitar APAGAR", async () => {
+    await abrirConfig();
+    fireEvent.click(screen.getByRole("button", { name: "Apagar todos os dados…" }));
+    const confirmar = screen.getByRole("button", { name: "Apagar tudo" }) as HTMLButtonElement;
+    expect(confirmar.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Pra confirmar, digite APAGAR"), { target: { value: "apaga" } });
+    expect(confirmar.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Pra confirmar, digite APAGAR"), { target: { value: "apagar" } });
+    expect(confirmar.disabled).toBe(false);
+    expect(chamadas.some((c) => c.url === "/api/dados/apagar")).toBe(false);
+
+    fireEvent.click(confirmar);
+    expect(await screen.findByText("Todos os dados foram apagados")).toBeTruthy();
+    const pedido = chamadas.find((c) => c.url === "/api/dados/apagar")!;
+    expect(JSON.parse(pedido.init!.body as string)).toEqual({ confirmar: true });
+    // mantém o idioma da tela depois de apagar
+    const puts = chamadas.filter((c) => c.url === "/api/config" && c.init?.method === "PUT");
+    expect(JSON.parse(puts[puts.length - 1].init!.body as string).idioma).toBe("pt");
+  });
+
+  it("pelo código-fonte explica como remover em vez de desinstalar", async () => {
+    await abrirConfig();
+    expect(screen.queryByRole("button", { name: "Desinstalar…" })).toBeNull();
+    expect(screen.getByText(/rodando pelo código-fonte/)).toBeTruthy();
+  });
+
+  it("no .exe deixa escolher desinstalação simples ou completa", async () => {
+    ehExecutavel = true;
+    await abrirConfig();
+    expect((screen.getByRole("radio", { name: /Só o app/ }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByRole("radio", { name: /App e todos os dados/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Desinstalar…" }));
+    fireEvent.change(screen.getByLabelText("Pra confirmar, digite DESINSTALAR"), { target: { value: "DESINSTALAR" } });
+    fireEvent.click(screen.getByRole("button", { name: "Desinstalar agora" }));
+    expect(await screen.findByText(/foi desinstalado e todos os dados foram apagados/)).toBeTruthy();
+    const pedido = chamadas.find((c) => c.url === "/api/desinstalar")!;
+    expect(JSON.parse(pedido.init!.body as string)).toEqual({ confirmar: true, apagar_dados: true });
+  });
+
+  it("em inglês a palavra de confirmação é DELETE", async () => {
+    idiomaSalvo = "en";
+    render(<App />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete all data…" }));
+    expect(screen.getByLabelText("To confirm, type DELETE")).toBeTruthy();
   });
 });
