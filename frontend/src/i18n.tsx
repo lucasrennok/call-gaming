@@ -148,6 +148,7 @@ const pt = {
     email: "Email",
     whatsapp: "WhatsApp e Instagram",
     teste: "Testar",
+    dados: "Seus dados",
   },
   jogoSub: "O que abre quando você clica em jogar.",
   nomeDoJogo: "Nome do jogo",
@@ -223,15 +224,57 @@ const pt = {
   pastaPerfil: "Pasta do perfil do navegador",
   vazioPadrao: "Vazio = padrão.",
   userAgent: "User agent",
-  dadosEm: (pasta: ReactNode, versao: string) => (
-    <>Seus dados ficam em {pasta} (senhas no <code>.env</code>). Versão {versao}.</>
-  ),
+  versao: (v: string) => `Versão ${v}`,
   configSalvas: "Configurações salvas",
   segredoRemover: "Remover",
   segredoDesfazer: "Desfazer",
   segredoVaiApagar: "Vai ser removido ao salvar",
   segredoSalvo: "•••••••• (salvo — digite pra trocar)",
   naoConfigurado: "Não configurado",
+
+  // seus dados / desinstalar
+  seusDados: "Seus dados",
+  seusDadosSub: "Tudo fica só neste computador, nada vai pra internet além das mensagens.",
+  ondeFicam: "Onde ficam",
+  copiarCaminho: "Copiar caminho",
+  caminhoCopiado: "Caminho copiado",
+  oQueFica: [
+    <><b>Configurações</b>: jogo, contatos e mensagens (<code>config.json</code>)</>,
+    <><b>Senhas e tokens</b>: token do bot e senha do email (<code>.env</code>)</>,
+    <><b>Sessão do navegador</b>: login do WhatsApp/Instagram, cookies, histórico e cache (<code>perfil_navegador</code>)</>,
+    <><b>Registros de erro</b> (<code>callgaming.log</code>)</>,
+  ],
+  apagarTitulo: "Apagar todos os dados",
+  apagarDescricao:
+    "Apaga contatos, mensagens, senhas, a sessão do WhatsApp/Instagram e os registros. O app continua instalado e volta ao começo.",
+  apagarBotao: "Apagar todos os dados…",
+  palavraApagar: "APAGAR",
+  digitePalavra: (palavra: string) => `Pra confirmar, digite ${palavra}`,
+  cancelar: "Cancelar",
+  apagarTudo: "Apagar tudo",
+  apagando: "Apagando…",
+  dadosApagados: "Todos os dados foram apagados",
+  desinstalarTitulo: "Desinstalar",
+  desinstalarSub: "Remove o callGaming deste computador.",
+  soOApp: "Só o app",
+  soOAppDica: "Mantém suas configurações, pra usar de novo se reinstalar.",
+  appEDados: "App e todos os dados",
+  appEDadosDica: "Apaga também senhas, sessão do navegador, registros e o navegador baixado. Não fica nada pra trás.",
+  palavraDesinstalar: "DESINSTALAR",
+  desinstalarBotao: "Desinstalar…",
+  desinstalarAgora: "Desinstalar agora",
+  desinstalando: "Desinstalando…",
+  desinstalado: (completo: boolean): string =>
+    completo
+      ? "O callGaming foi desinstalado e todos os dados foram apagados. Pode fechar esta aba."
+      : "O callGaming foi desinstalado. Suas configurações continuam salvas. Pode fechar esta aba.",
+  desinstalarCodigo: (
+    <>
+      Você está rodando pelo código-fonte. Pra remover tudo: use <b>Apagar todos os dados</b> acima e depois apague
+      a pasta do projeto (inclui o <code>.venv</code> e o <code>node_modules</code>). O Chromium do Playwright fica em{" "}
+      <code>%LOCALAPPDATA%\ms-playwright</code> e pode ser usado por outros programas.
+    </>
+  ),
 };
 
 export type Textos = typeof pt;
@@ -363,6 +406,7 @@ const en: Textos = {
     email: "Email",
     whatsapp: "WhatsApp & Instagram",
     teste: "Test",
+    dados: "Your data",
   },
   jogoSub: "What opens when you click play.",
   nomeDoJogo: "Game name",
@@ -437,13 +481,56 @@ const en: Textos = {
   pastaPerfil: "Browser profile folder",
   vazioPadrao: "Empty = default.",
   userAgent: "User agent",
-  dadosEm: (pasta, versao) => <>Your data lives in {pasta} (passwords in <code>.env</code>). Version {versao}.</>,
+  versao: (v) => `Version ${v}`,
   configSalvas: "Settings saved",
   segredoRemover: "Remove",
   segredoDesfazer: "Undo",
   segredoVaiApagar: "Will be removed when you save",
   segredoSalvo: "•••••••• (saved — type to replace)",
   naoConfigurado: "Not set",
+
+  seusDados: "Your data",
+  seusDadosSub: "Everything stays on this computer; nothing goes online besides the messages.",
+  ondeFicam: "Location",
+  copiarCaminho: "Copy path",
+  caminhoCopiado: "Path copied",
+  oQueFica: [
+    <><b>Settings</b>: game, contacts and messages (<code>config.json</code>)</>,
+    <><b>Passwords and tokens</b>: bot token and email password (<code>.env</code>)</>,
+    <><b>Browser session</b>: WhatsApp/Instagram login, cookies, history and cache (<code>perfil_navegador</code>)</>,
+    <><b>Error logs</b> (<code>callgaming.log</code>)</>,
+  ],
+  apagarTitulo: "Delete all data",
+  apagarDescricao:
+    "Deletes contacts, messages, passwords, the WhatsApp/Instagram session and the logs. The app stays installed and starts over.",
+  apagarBotao: "Delete all data…",
+  palavraApagar: "DELETE",
+  digitePalavra: (palavra) => `To confirm, type ${palavra}`,
+  cancelar: "Cancel",
+  apagarTudo: "Delete everything",
+  apagando: "Deleting…",
+  dadosApagados: "All data was deleted",
+  desinstalarTitulo: "Uninstall",
+  desinstalarSub: "Removes callGaming from this computer.",
+  soOApp: "Just the app",
+  soOAppDica: "Keeps your settings, so you can use them again if you reinstall.",
+  appEDados: "App and all data",
+  appEDadosDica: "Also deletes passwords, the browser session, logs and the downloaded browser. Nothing is left behind.",
+  palavraDesinstalar: "UNINSTALL",
+  desinstalarBotao: "Uninstall…",
+  desinstalarAgora: "Uninstall now",
+  desinstalando: "Uninstalling…",
+  desinstalado: (completo) =>
+    completo
+      ? "callGaming was uninstalled and all data was deleted. You can close this tab."
+      : "callGaming was uninstalled. Your settings are still saved. You can close this tab.",
+  desinstalarCodigo: (
+    <>
+      You're running from source. To remove everything: use <b>Delete all data</b> above, then delete the project
+      folder (including <code>.venv</code> and <code>node_modules</code>). Playwright's Chromium lives in{" "}
+      <code>%LOCALAPPDATA%\ms-playwright</code> and may be used by other programs.
+    </>
+  ),
 };
 
 export const TEXTOS: Record<Idioma, Textos> = { pt, en };

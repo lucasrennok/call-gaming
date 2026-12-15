@@ -41,7 +41,14 @@ export interface Config {
 export interface Dados {
   config: Config;
   segredos: { discord_bot_token: boolean; smtp_senha: boolean };
-  info: { pasta: string; versao: string; login_aberto: boolean; sessao_navegador: boolean };
+  info: {
+    pasta: string;
+    versao: string;
+    login_aberto: boolean;
+    sessao_navegador: boolean;
+    executavel: boolean;
+    caminho_exe: string;
+  };
 }
 
 export interface Resultado {
@@ -134,6 +141,9 @@ export const api = {
   login: () => chamar<{ ok: boolean }>("POST", "/api/login"),
   testarDiscord: () => chamar<TesteConexao>("POST", "/api/testar/discord"),
   testarEmail: () => chamar<TesteConexao>("POST", "/api/testar/email"),
+  apagarDados: () => chamar<Dados & { apagados: string[] }>("POST", "/api/dados/apagar", { confirmar: true }),
+  desinstalar: (apagarDados: boolean) =>
+    chamar<{ ok: boolean }>("POST", "/api/desinstalar", { confirmar: true, apagar_dados: apagarDados }),
   desligar: () => chamar<{ ok: boolean }>("POST", "/api/desligar"),
 };
 
