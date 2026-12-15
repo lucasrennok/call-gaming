@@ -240,16 +240,15 @@ def test_script_deixa_relatorio_quando_nao_consegue_apagar(tmp_path):
 
 def test_script_que_morre_na_hora_vai_pro_log(tmp_path, caplog):
     caplog.set_level(logging.INFO, logger="callgaming")
-    comando = [sys.executable, "-c", "print('erro de proposito'); raise SystemExit(3)"]
-    dados.lancar_script(comando, dict(os.environ), tmp_path / "saida.txt", espera=1.5)
+    comando = [sys.executable, "-c", "raise SystemExit(3)"]
+    dados.lancar_script(comando, dict(os.environ), espera=1.5)
     assert "terminou na hora (código 3)" in caplog.text
-    assert "erro de proposito" in caplog.text
 
 
 def test_script_rodando_fica_registrado(tmp_path, caplog):
     caplog.set_level(logging.INFO, logger="callgaming")
     comando = [sys.executable, "-c", "import time; time.sleep(3)"]
-    processo = dados.lancar_script(comando, dict(os.environ), tmp_path / "saida.txt", espera=0.5)
+    processo = dados.lancar_script(comando, dict(os.environ), espera=0.5)
     assert "script de desinstalação rodando" in caplog.text
     processo.wait()
 
@@ -269,7 +268,7 @@ def test_script_lancado_por_um_app_que_fecha_logo_em_seguida(tmp_path):
         "from callgaming import dados\n"
         "temp = Path(sys.argv[2])\n"
         "c, a, s = dados.comando_desinstalar(Path(sys.argv[3]), Path(sys.argv[4]), [os.getpid()], temp)\n"
-        "dados.lancar_script(c, a, s.with_suffix('.saida.txt'), espera=0.5)\n"
+        "dados.lancar_script(c, a, espera=0.5)\n"
     )
     subprocess.run([sys.executable, "-c", app, raiz, str(tmp_path), str(exe), str(pasta)],
                    check=True, timeout=60)
@@ -279,15 +278,10 @@ def test_script_lancado_por_um_app_que_fecha_logo_em_seguida(tmp_path):
         time.sleep(0.5)
     registro = tmp_path / dados.RELATORIO_DESINSTALAR
     detalhe = registro.read_text(encoding="utf-8-sig") if registro.exists() else "sem registro"
-    saidas = [p.read_text(errors="replace") for p in tmp_path.glob("*.saida.txt")]
-    assert not exe.exists(), f"registro: {detalhe} | saída: {saidas}"
-    assert not pasta.exists(), f"registro: {detalhe} | saída: {saidas}"
-
-
-def test_saida_em_outra_codificacao(tmp_path):
-    arquivo = tmp_path / "saida.txt"
-    arquivo.write_bytes("propósito".encode("cp1252"))
-    assert dados._ler_saida(arquivo).startswith("prop")
+    assert not exe.exists(), f"registro: {detalhe}"
+    assert not pasta.exists(), f"registro: {detalhe}"
+    # não sobra nada do desinstalador: nem o script, nem o registro, nem outro arquivo
+    assert sorted(p.name for p in tmp_path.iterdir()) == []
 
 
 def test_nao_usa_detached_process():
