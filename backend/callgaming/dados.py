@@ -12,6 +12,7 @@ Tudo que o callGaming cria fica na pasta de dados (``%LOCALAPPDATA%\\callGaming`
 
 from __future__ import annotations
 
+import locale
 import logging
 import os
 import shutil
@@ -187,7 +188,7 @@ def comando_desinstalar(exe: Path, dados: Path | None, processos: list[int],
         arquivo.write(SCRIPT_DESINSTALAR)
     script = Path(nome)
     comando = ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-               "-WindowStyle", "Hidden", "-File", str(script)]
+               "-File", str(script)]
     ambiente = {
         **os.environ,
         "CALLGAMING_PIDS": ",".join(str(p) for p in processos),
@@ -198,10 +199,22 @@ def comando_desinstalar(exe: Path, dados: Path | None, processos: list[int],
     return comando, ambiente, script
 
 
-# Windows: processo solto do app (continua depois que ele fecha), sem janela
-DETACHED_PROCESS = 0x00000008
+# Windows: processo que continua depois que o app fecha, sem janela.
+# NÃO usar DETACHED_PROCESS: ele cria o processo sem console nenhum, e o
+# powershell.exe então fecha na hora com código 0 sem fazer nada.
+# CREATE_NO_WINDOW dá a ele um console próprio, só que invisível.
+CREATE_NO_WINDOW = 0x08000000
 CREATE_NEW_PROCESS_GROUP = 0x00000200
 CREATE_BREAKAWAY_FROM_JOB = 0x01000000
+
+
+def _ler_saida(arquivo: Path) -> str:
+    """No Windows a saída pode vir na codificação do sistema, não em UTF-8."""
+    bruto = arquivo.read_bytes()
+    try:
+        return bruto.decode("utf-8").strip()
+    except UnicodeDecodeError:
+        return bruto.decode(locale.getpreferredencoding(False), errors="replace").strip()
 
 
 def lancar_script(comando: list[str], ambiente: dict[str, str], saida: Path,
@@ -211,7 +224,7 @@ def lancar_script(comando: list[str], ambiente: dict[str, str], saida: Path,
     Espera ``espera`` segundos: o script começa esperando o app fechar, então se
     ele já terminou nesse tempo é porque deu erro, e isso vai pro log do app.
     """
-    base = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
+    base = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
     with open(saida, "wb") as arquivo:
         opcoes = dict(env=ambiente, stdin=subprocess.DEVNULL, stdout=arquivo,
                       stderr=subprocess.STDOUT, close_fds=True)
@@ -226,7 +239,7 @@ def lancar_script(comando: list[str], ambiente: dict[str, str], saida: Path,
     if codigo is None:
         log.info("script de desinstalação rodando (pid %s)", processo.pid)
     else:
-        texto = saida.read_text(encoding="utf-8", errors="replace").strip()
+        texto = _ler_saida(saida)
         log.error("script de desinstalação terminou na hora (código %s): %s",
                   codigo, texto[:3000] or "sem saída")
     return processo
