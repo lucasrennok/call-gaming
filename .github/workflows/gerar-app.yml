@@ -76,6 +76,7 @@ jobs:
         run: |
           SEP=":"; [ "$RUNNER_OS" = "Windows" ] && SEP=";"
           pyinstaller --noconfirm --onefile --windowed --name callGaming \
+            --icon icone/callgaming.ico \
             --add-data "../frontend/dist${SEP}web" \
             --collect-submodules uvicorn \
             callgaming/__main__.py
