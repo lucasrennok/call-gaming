@@ -118,3 +118,25 @@ def test_testar_discord_e_email(armazem, falsos):
     c.put("/api/segredos", json={"discord_bot_token": "BOM"})
     assert c.post("/api/testar/discord").json() == {"ok": True, "bot": "MeuBot"}
     assert c.post("/api/testar/email").json() == {"ok": True}
+
+
+def test_javascript_com_tipo_certo_mesmo_com_registro_do_windows_errado(tmp_path, armazem):
+    """No Windows o registro pode dizer que .js é text/plain; com nosniff a página quebra."""
+    import mimetypes
+
+    from fastapi.testclient import TestClient
+
+    from callgaming.api import criar_app
+
+    web = tmp_path / "web"
+    (web / "assets").mkdir(parents=True)
+    (web / "index.html").write_text("<html></html>")
+    (web / "assets" / "index.js").write_text("console.log(1)")
+    (web / "assets" / "index.css").write_text("body{}")
+    mimetypes.add_type("text/plain", ".js")  # simula o registro errado
+    mimetypes.add_type("text/plain", ".css")
+
+    c = TestClient(criar_app(armazem, web=web), base_url="http://127.0.0.1:8765")
+    assert c.get("/assets/index.js").headers["content-type"].startswith("text/javascript")
+    assert c.get("/assets/index.css").headers["content-type"].startswith("text/css")
+    assert c.get("/").headers["content-type"].startswith("text/html")
