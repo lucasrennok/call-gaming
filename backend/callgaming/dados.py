@@ -18,6 +18,7 @@ import shutil
 import subprocess  # nosec B404 - só para o .exe se apagar depois de fechar
 import sys
 import tempfile
+import time
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -203,6 +204,34 @@ CREATE_NEW_PROCESS_GROUP = 0x00000200
 CREATE_BREAKAWAY_FROM_JOB = 0x01000000
 
 
+def lancar_script(comando: list[str], ambiente: dict[str, str], saida: Path,
+                  espera: float = 2.0) -> subprocess.Popen:
+    """Lança o script solto do app, guardando o que ele escrever em ``saida``.
+
+    Espera ``espera`` segundos: o script começa esperando o app fechar, então se
+    ele já terminou nesse tempo é porque deu erro, e isso vai pro log do app.
+    """
+    base = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
+    with open(saida, "wb") as arquivo:
+        opcoes = dict(env=ambiente, stdin=subprocess.DEVNULL, stdout=arquivo,
+                      stderr=subprocess.STDOUT, close_fds=True)
+        try:
+            # sai de um "job" do Windows, se houver, pra não morrer junto com o app
+            processo = subprocess.Popen(comando, creationflags=base | CREATE_BREAKAWAY_FROM_JOB,  # nosec B603 B607
+                                        **opcoes)
+        except (OSError, ValueError):
+            processo = subprocess.Popen(comando, creationflags=base, **opcoes)  # nosec B603 B607
+    time.sleep(espera)
+    codigo = processo.poll()
+    if codigo is None:
+        log.info("script de desinstalação rodando (pid %s)", processo.pid)
+    else:
+        texto = saida.read_text(encoding="utf-8", errors="replace").strip()
+        log.error("script de desinstalação terminou na hora (código %s): %s",
+                  codigo, texto[:3000] or "sem saída")
+    return processo
+
+
 def agendar_desinstalacao(apagar_dados_tambem: bool) -> None:
     """Agenda a remoção do .exe (e dos dados) pra logo depois que o app fechar."""
     exe = caminho_executavel()
@@ -211,13 +240,6 @@ def agendar_desinstalacao(apagar_dados_tambem: bool) -> None:
     dados = pasta_dados() if apagar_dados_tambem else None
     comando, ambiente, script = comando_desinstalar(exe, dados, processos_do_app())
     log.info("desinstalação agendada: exe=%s dados=%s script=%s", exe, dados or "-", script)
+    lancar_script(comando, ambiente, script.with_suffix(".saida.txt"))
     if dados:
         fechar_log(dados)
-    base = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
-    opcoes = dict(env=ambiente, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                  stderr=subprocess.DEVNULL, close_fds=True)
-    try:
-        # sai de um "job" do Windows, se houver, pra não morrer junto com o app
-        subprocess.Popen(comando, creationflags=base | CREATE_BREAKAWAY_FROM_JOB, **opcoes)  # nosec B603 B607
-    except OSError:
-        subprocess.Popen(comando, creationflags=base, **opcoes)  # nosec B603 B607
