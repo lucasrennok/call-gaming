@@ -40,31 +40,86 @@ In `%LOCALAPPDATA%\callGaming` (Windows) or `~/.callgaming`:
 - `perfil_navegador/`: WhatsApp/Instagram session;
 - `callgaming.log`: errors.
 
-## Develop
+## Run from source
 
-You need Python 3.10+ and Node 22+.
+You need **Python 3.10 or newer** and **Node 22 or newer**.
+
+> On Windows, install Python from [python.org](https://www.python.org/downloads/) (or `winget install Python.Python.3.13`). The MSYS2/UCRT64 Python often fails to install the dependencies. To see which versions you have: `py -0`.
+
+### 1. Frontend (once, and again only when its code changes)
 
 ```bash
-# backend
-cd backend
-python -m venv .venv
-source .venv/Scripts/activate   # Linux/Mac: source .venv/bin/activate
-pip install -r requirements-dev.txt
-python -m playwright install chromium
-CALLGAMING_DEV=1 python -m callgaming --sem-navegador   # PowerShell: $env:CALLGAMING_DEV=1
-
-# frontend (another terminal)
-cd ../frontend
+cd frontend
 npm install
-npm run dev                      # opens at http://localhost:5173
+npm run build        # creates frontend/dist and exits; it doesn't keep running
 ```
 
-To run it like the final app: `npm run build` in the frontend, then `python -m callgaming` in the backend (it serves `frontend/dist`).
+### 2. Backend (first time only)
+
+```bash
+cd ../backend
+py -3.13 -m venv .venv          # use your version (3.10+); Linux/Mac: python3 -m venv .venv
+```
+
+Activate the environment (pick your terminal):
+
+| Terminal | Command |
+|---|---|
+| Git Bash / MSYS2 (UCRT64) | `source .venv/Scripts/activate` |
+| PowerShell | `.venv\Scripts\Activate.ps1` |
+| cmd | `.venv\Scripts\activate.bat` |
+| Linux / Mac | `source .venv/bin/activate` |
+
+You'll see `(.venv)` at the start of the line. Then:
+
+```bash
+pip install -r requirements.txt
+python -m playwright install chromium   # browser for WhatsApp/Instagram
+```
+
+### 3. Run
+
+```bash
+python -m callgaming
+```
+
+The panel opens at `http://127.0.0.1:8765`. Keep that terminal open: it serves the page. To stop, use **Close app** in the panel or Ctrl+C.
+
+Next time, just go to `backend`, activate the environment and run `python -m callgaming`.
+
+### Passwords and tokens
+
+You don't need to create any `.env`. The bot token and the email password are filled in the panel, under **Settings**, and are stored in `%LOCALAPPDATA%\callGaming\.env`. The `.env.example` at the root only documents the keys.
+
+### Common problems
+
+- **`No suitable Python runtime found`:** that Python version isn't installed. List what you have with `py -0` or install 3.10+.
+- **Blank page / "Loading…" forever:** the backend isn't running. Check the terminal from step 3.
+- **`ModuleNotFoundError: No module named 'uvicorn'`:** the environment isn't active (no `(.venv)`) or `pip install` was skipped.
+- **`contentscript.js` warnings in the console:** they come from browser extensions, not from the app.
+
+## Develop
+
+To work on the frontend with live reload, run both at the same time:
+
+```bash
+# terminal 1: backend accepting Vite
+cd backend
+source .venv/Scripts/activate
+pip install -r requirements-dev.txt
+CALLGAMING_DEV=1 python -m callgaming --sem-navegador   # PowerShell: $env:CALLGAMING_DEV=1; cmd: set CALLGAMING_DEV=1
+
+# terminal 2: frontend
+cd frontend
+npm run dev          # opens at http://localhost:5173
+```
+
+To test without touching your real data: `CALLGAMING_DATA=/tmp/callgaming-teste python -m callgaming`.
 
 ### Tests
 
 ```bash
-cd backend && ruff check . && pytest                 # everything
+cd backend && pip install -r requirements-dev.txt && ruff check . && pytest   # everything
 cd backend && pytest -m seguranca -v                 # security checks only
 cd frontend && npm run typecheck && npm test
 ```
