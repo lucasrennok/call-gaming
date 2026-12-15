@@ -16,6 +16,8 @@ ROTAS = [
     ("post", "/api/login"),
     ("post", "/api/testar/discord"),
     ("post", "/api/testar/email"),
+    ("post", "/api/dados/apagar"),
+    ("post", "/api/desinstalar"),
     ("post", "/api/desligar"),
 ]
 
