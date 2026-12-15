@@ -28,7 +28,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from callgaming import __version__, jogo, navegador
+from callgaming import __version__, dados, jogo, navegador
 from callgaming.config import SEGREDO_DISCORD, SEGREDO_SMTP, Armazem, Config
 from callgaming.envios import enviar_discord, enviar_email, testar_discord, testar_email
 from callgaming.i18n import idioma_atual, normalizar, t
@@ -122,6 +122,15 @@ class PedidoJogar(BaseModel):
     chamar: bool = True
 
 
+class PedidoApagar(BaseModel):
+    confirmar: bool = False
+
+
+class PedidoDesinstalar(BaseModel):
+    confirmar: bool = False
+    apagar_dados: bool = False
+
+
 def enviar_tudo(cfg: Config, segredos: dict) -> list[dict]:
     saida: list[dict] = []
     if cfg.plataformas.discord:
@@ -142,6 +151,9 @@ def criar_app(
     testar_bot: Callable[[str], str] = testar_discord,
     testar_smtp: Callable[[Config, str], None] = testar_email,
     sessao_salva: Callable[[Config], bool] = navegador.sessao_salva,
+    apagar: Callable[[Path, Path | None], list[str]] = dados.apagar_dados,
+    desinstalar: Callable[[bool], None] = dados.agendar_desinstalacao,
+    eh_executavel: Callable[[], bool] = dados.eh_executavel,
     web: Path | None | bool = True,
 ) -> FastAPI:
     armazem = armazem or Armazem()
@@ -198,6 +210,8 @@ def criar_app(
                          "smtp_senha": bool(seg[SEGREDO_SMTP])},
             "info": {"pasta": str(armazem.pasta), "versao": __version__,
                      "sessao_navegador": sessao_salva(cfg),
+                     "executavel": eh_executavel(),
+                     "caminho_exe": str(dados.caminho_executavel() or ""),
                      "login_aberto": navegador.login_aberto()},
         }
 
@@ -263,6 +277,34 @@ def criar_app(
             return {"ok": True}
         except Exception as e:
             return {"ok": False, "erro": str(e)[:300]}
+
+    @app.post("/api/dados/apagar")
+    def apagar_dados(pedido: PedidoApagar) -> dict:
+        if not pedido.confirmar:
+            raise HTTPException(422, t("falta_confirmar"))
+        cfg = armazem.carregar()
+        try:
+            with navegador.reservar_perfil():
+                apagados = apagar(armazem.pasta, Path(cfg.perfil_dir) if cfg.perfil_dir else None)
+        except RuntimeError as e:
+            raise HTTPException(409, str(e)) from None
+        log.info("dados apagados: %s", ", ".join(apagados) or "nada")
+        return {"apagados": apagados, **config_publica()}
+
+    @app.post("/api/desinstalar")
+    def desinstalar_app(pedido: PedidoDesinstalar) -> dict:
+        if not pedido.confirmar:
+            raise HTTPException(422, t("falta_confirmar"))
+        if not eh_executavel():
+            raise HTTPException(409, t("so_no_exe"))
+        try:
+            with navegador.reservar_perfil():
+                desinstalar(pedido.apagar_dados)
+        except RuntimeError as e:
+            raise HTTPException(409, str(e)) from None
+        if app.state.desligar:
+            app.state.desligar()
+        return {"ok": True}
 
     @app.post("/api/login")
     def login() -> dict:

@@ -10,6 +10,8 @@ import logging
 import os
 import subprocess  # nosec B404
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import quote
 
@@ -59,6 +61,17 @@ def sessao_salva(cfg: Config) -> bool:
 
 def login_aberto() -> bool:
     return _login_aberto.is_set()
+
+
+@contextmanager
+def reservar_perfil() -> Iterator[None]:
+    """Garante que nenhum navegador está usando o perfil (pra poder apagar)."""
+    if _login_aberto.is_set() or not _trava_perfil.acquire(blocking=False):
+        raise RuntimeError(t("dados_em_uso"))
+    try:
+        yield
+    finally:
+        _trava_perfil.release()
 
 
 def instalar_chromium() -> None:
