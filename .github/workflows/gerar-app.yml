@@ -110,8 +110,17 @@ jobs:
           TOKEN=$(curl -sf http://127.0.0.1:8765/api/sessao | python -c "import sys,json;print(json.load(sys.stdin)['token'])")
           curl -sf -X POST -H "X-Token: $TOKEN" -H "Content-Type: application/json" \
             -d '{"confirmar":true,"apagar_dados":true}' http://127.0.0.1:8765/api/desinstalar
-          for i in $(seq 1 60); do [ ! -e "$EXE" ] && [ ! -e "$CALLGAMING_DATA" ] && break; sleep 1; done
-          cat "$TEMP/callgaming-desinstalar.txt" 2>/dev/null || true
+          echo
+          # o script espera o app fechar e tenta apagar por até ~2 min
+          for i in $(seq 1 150); do [ ! -e "$EXE" ] && [ ! -e "$CALLGAMING_DATA" ] && break; sleep 1; done
+          if [ -e "$EXE" ] || [ -e "$CALLGAMING_DATA" ]; then
+            echo "::group::Registro do script de desinstalação"
+            powershell -NoProfile -Command "Get-Content -LiteralPath (Join-Path \$env:TEMP 'callgaming-desinstalar.txt') -ErrorAction SilentlyContinue; if (-not \$?) { 'sem registro: o script nao chegou a rodar' }"
+            echo "::endgroup::"
+            echo "::group::Processos ainda abertos"
+            powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { \$_.Name -match 'callGaming|powershell' } | Select-Object ProcessId,ParentProcessId,Name,CommandLine | Format-List"
+            echo "::endgroup::"
+          fi
           test ! -e "$EXE" || { echo "::error::o .exe não foi apagado"; exit 1; }
           test ! -e "$CALLGAMING_DATA" || { echo "::error::a pasta de dados não foi apagada"; exit 1; }
           echo "desinstalação OK"
