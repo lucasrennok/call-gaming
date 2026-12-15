@@ -14,6 +14,7 @@ O idioma das mensagens de erro vem do ``Accept-Language`` que o painel manda.
 from __future__ import annotations
 
 import logging
+import mimetypes
 import os
 import secrets
 import sys
@@ -35,6 +36,27 @@ from callgaming.i18n import idioma_atual, normalizar, t
 log = logging.getLogger("callgaming")
 
 PORTA_PADRAO = 8765
+
+# No Windows o Python lê os tipos de arquivo do registro, e é comum algum programa
+# ter trocado o .js para text/plain. Com "nosniff" o navegador então recusa o
+# script e a página fica em branco. Os tipos do painel ficam fixos aqui.
+TIPOS_WEB = {
+    ".js": "text/javascript",
+    ".mjs": "text/javascript",
+    ".css": "text/css",
+    ".html": "text/html",
+    ".json": "application/json",
+    ".svg": "image/svg+xml",
+    ".wasm": "application/wasm",
+    ".png": "image/png",
+    ".ico": "image/x-icon",
+    ".woff2": "font/woff2",
+}
+
+
+def fixar_tipos_web() -> None:
+    for extensao, tipo in TIPOS_WEB.items():
+        mimetypes.add_type(tipo, extensao)
 
 
 def pasta_web() -> Path | None:
@@ -123,6 +145,7 @@ def criar_app(
     web: Path | None | bool = True,
 ) -> FastAPI:
     armazem = armazem or Armazem()
+    fixar_tipos_web()
     token = secrets.token_urlsafe(32)
     hosts = {f"127.0.0.1:{porta}", f"localhost:{porta}", *hosts_extras}
     if os.environ.get("CALLGAMING_DEV") == "1":  # npm run dev (Vite em 5173)
