@@ -81,7 +81,7 @@ def cliente_dados(armazem, falsos, chamadas):
         chamadas["desinstalar"].append(apagar)
 
     app = criar_app(armazem, web=False, enviar=falsos.enviar, desinstalar=desinstalar,
-                    eh_executavel=lambda: True)
+                    eh_executavel=lambda: True, desligar_depois=lambda desligar: desligar())
     app.state.desligar = lambda: chamadas.setdefault("desligou", True)
     c = TestClient(app, base_url="http://127.0.0.1:8765")
     c.headers["X-Token"] = c.get("/api/sessao").json()["token"]
@@ -160,32 +160,75 @@ def test_no_codigo_o_chromium_fica_no_lugar_padrao(monkeypatch):
 
 
 def test_caminhos_nunca_viram_codigo_no_powershell(tmp_path):
-    exe = tmp_path / "call $(Remove-Item C:\\) ; x" / "callGaming.exe"
-    comando, ambiente = dados.comando_desinstalar(exe, tmp_path / "dados", 123)
+    exe = tmp_path / "call $(Remove-Item C:\\) & x" / "callGaming.exe"
+    comando, ambiente, script = dados.comando_desinstalar(exe, tmp_path / "dados", [123, 456], tmp_path)
+    assert comando[-2:] == ["-File", str(script)]
     assert not any("Remove-Item C" in parte or "callGaming.exe" in parte for parte in comando)
+    assert "Remove-Item C" not in script.read_text(encoding="utf-8-sig")
     assert ambiente["CALLGAMING_EXE"] == str(exe)
     assert ambiente["CALLGAMING_DADOS"] == str(tmp_path / "dados")
-    assert ambiente["CALLGAMING_PID"] == "123"
+    assert ambiente["CALLGAMING_PIDS"] == "123,456"
+    assert "-EncodedCommand" not in comando  # padrão que antivírus costumam bloquear
 
 
 def test_desinstalacao_simples_nao_passa_a_pasta_de_dados(tmp_path):
-    _, ambiente = dados.comando_desinstalar(tmp_path / "callGaming.exe", None, 1)
+    _, ambiente, _ = dados.comando_desinstalar(tmp_path / "callGaming.exe", None, [1], tmp_path)
     assert ambiente["CALLGAMING_DADOS"] == ""
+
+
+def test_no_exe_espera_tambem_o_lancador(monkeypatch):
+    """O .exe de arquivo único é o lançador (que segura o arquivo) + o Python dentro dele."""
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    assert dados.processos_do_app() == [os.getpid(), os.getppid()]
+    monkeypatch.delattr(sys, "frozen")
+    assert dados.processos_do_app() == [os.getpid()]
+
+
+def test_desinstalar_responde_antes_de_desligar(armazem):
+    ordem = []
+    app = criar_app(armazem, web=False, desinstalar=lambda apagar: ordem.append("agendou"),
+                    eh_executavel=lambda: True,
+                    desligar_depois=lambda desligar: ordem.append("desligar agendado"))
+    app.state.desligar = lambda: ordem.append("desligou agora")
+    c = TestClient(app, base_url="http://127.0.0.1:8765")
+    c.headers["X-Token"] = c.get("/api/sessao").json()["token"]
+    assert c.post("/api/desinstalar", json={"confirmar": True}).json() == {"ok": True}
+    assert ordem == ["agendou", "desligar agendado"]  # não desligou no meio da resposta
 
 
 @pytest.mark.skipif(os.name != "nt", reason="o script de desinstalação é PowerShell (roda no CI Windows)")
 @pytest.mark.parametrize("completa", [True, False])
 def test_script_de_desinstalacao_de_verdade(tmp_path, completa):
-    exe = tmp_path / "pasta com espaço $x" / "callGaming.exe"
+    exe = tmp_path / "pasta com espaço & $x" / "callGaming.exe"
     exe.parent.mkdir()
     exe.write_bytes(b"MZ")
     pasta = tmp_path / "dados"
     pasta.mkdir()
     encher(pasta)
-    # processo "app" que ainda está aberto: o script tem que esperar ele fechar
-    app = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(2)"])
-    comando, ambiente = dados.comando_desinstalar(exe, pasta if completa else None, app.pid)
-    subprocess.run(comando, env=ambiente, timeout=90, check=True)
-    app.wait()
+    # dois processos "do app" ainda abertos (como o lançador + o Python do .exe)
+    app1 = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(2)"])
+    app2 = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(3)"])
+    comando, ambiente, script = dados.comando_desinstalar(
+        exe, pasta if completa else None, [app1.pid, app2.pid], tmp_path)
+    subprocess.run(comando, env=ambiente, timeout=120, check=True)
+    app1.wait()
+    app2.wait()
     assert not exe.exists()
     assert pasta.exists() is (not completa)
+    assert not script.exists()  # o script se apaga
+    assert not (tmp_path / dados.RELATORIO_DESINSTALAR).exists()  # sem falhas, sem relatório
+
+
+@pytest.mark.skipif(os.name != "nt", reason="o script de desinstalação é PowerShell (roda no CI Windows)")
+def test_script_deixa_relatorio_quando_nao_consegue_apagar(tmp_path):
+    exe = tmp_path / "callGaming.exe"
+    exe.write_bytes(b"MZ")
+    segura = open(exe, "rb")  # noqa: SIM115 - arquivo aberto: o Windows não deixa apagar
+    try:
+        comando, ambiente, _ = dados.comando_desinstalar(exe, None, [], tmp_path)
+        ambiente["CALLGAMING_TENTATIVAS"] = "4"
+        subprocess.run(comando, env=ambiente, timeout=180, check=True)
+    finally:
+        segura.close()
+    relatorio = tmp_path / dados.RELATORIO_DESINSTALAR
+    assert relatorio.exists() and "callGaming.exe" in relatorio.read_text(encoding="utf-8-sig")
