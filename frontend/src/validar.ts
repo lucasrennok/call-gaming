@@ -45,6 +45,8 @@ export function nomeDoJogo(caminho: string, apelido = ""): string {
   if (!v) return "";
   if (/^steam:\/\//i.test(v)) return "Steam";
   if (/^com\.epicgames\.launcher:\/\//i.test(v)) return "Epic Games";
+  if (/^uplay:\/\//i.test(v)) return "Ubisoft Connect";
+  if (/^battlenet:\/\//i.test(v)) return "Battle.net";
   const partes = v.split(/[\\/]/).filter(Boolean);
   const ultimo = partes[partes.length - 1] ?? v;
   if (/^(riotclientservices\.exe|riot client)$/i.test(ultimo)) return "Riot Client";

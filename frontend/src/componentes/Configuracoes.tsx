@@ -26,12 +26,14 @@ const PROVEDORES = [
 
 const VARIAVEIS = ["{nome}", "{jogo}", "{hora}"];
 
-const SECOES = ["jogo", "mensagens", "discord", "email", "whatsapp", "teste", "dados"] as const;
+const SECOES = ["jogo", "mensagens", "discord", "email", "whatsapp", "teste", "app", "dados"] as const;
 
 type Segredo = keyof NovosSegredos;
 
 /** Campos que só o backend muda: ficam fora da comparação de "alterações não salvas". */
-const semDetectados = (c: Config) => ({ ...c, jogos_detectados: [], jogos_detectados_em: "" });
+const semDetectados = (c: Config) => ({
+  ...c, jogos_detectados: [], jogos_detectados_em: "", jogos_detectados_origens: [],
+});
 
 export function Configuracoes({ dados, onDados, avisar, onSujo, onReiniciar, onEncerrado }: Props) {
   const { t } = useIdioma();
@@ -104,8 +106,33 @@ export function Configuracoes({ dados, onDados, avisar, onSujo, onReiniciar, onE
 
   const usarJogo = (j: JogoSalvo) => mudar({ jogo: j.caminho, jogo_args: j.args, jogo_nome: j.nome });
 
-  const esquecerJogo = (j: JogoSalvo) =>
-    mudar({ jogos_recentes: cfg.jogos_recentes.filter((x) => chaveJogo(x) !== chaveJogo(j)) });
+  /** Tira da lista; se for o jogo em uso, ele deixa de ser o escolhido. */
+  const esquecerJogos = (remover: Set<string>) =>
+    setCfg((c) => {
+      const atualSai = remover.has(chaveJogo({ caminho: c.jogo, args: c.jogo_args }));
+      return {
+        ...c,
+        jogos_recentes: c.jogos_recentes.filter((x) => !remover.has(chaveJogo(x))),
+        ...(atualSai ? { jogo: "", jogo_args: "", jogo_nome: "" } : {}),
+      };
+    });
+  const esquecerJogo = (j: JogoSalvo) => esquecerJogos(new Set([chaveJogo(j)]));
+  const sumidos = new Set(dados.info.jogos_sumidos);
+  const sumidosNaLista = [...cfg.jogos_recentes, { caminho: cfg.jogo, args: cfg.jogo_args }]
+    .map(chaveJogo)
+    .filter((k, i, todos) => sumidos.has(k) && todos.indexOf(k) === i);
+
+  const criarAtalho = async () => {
+    setOcupado("atalho");
+    try {
+      await api.criarAtalho();
+      avisar(t.atalhoCriado);
+    } catch (e) {
+      avisar((e as Error).message, true);
+    } finally {
+      setOcupado(null);
+    }
+  };
 
   const procurarJogos = async () => {
     setOcupado("detectar");
@@ -241,21 +268,39 @@ export function Configuracoes({ dados, onDados, avisar, onSujo, onReiniciar, onE
           <p className="dica">{t.detectadosDica}</p>
         </div>
 
+        {sumidosNaLista.length > 0 && (
+          <div className="aviso-sumidos" role="status">
+            <span>{t.jogosSumidos(sumidosNaLista.length)}</span>
+            <button className="btn" onClick={() => esquecerJogos(new Set(sumidosNaLista))}>
+              {t.removerSumidos(sumidosNaLista.length)}
+            </button>
+          </div>
+        )}
+
         {recentes.length > 0 && (
           <div className="recentes">
             <h3 className="subtitulo">{t.usadosRecentemente}</h3>
             <ul>
               {recentes.map((j) => {
                 const atual = chaveJogo(j) === chaveAtual;
+                const sumiu = sumidos.has(chaveJogo(j));
                 const nome = nomeDoJogo(j.caminho, j.nome);
                 return (
-                  <li key={chaveJogo(j)} className={atual ? "atual" : ""}>
+                  <li key={chaveJogo(j)} className={`${atual ? "atual" : ""} ${sumiu ? "sumiu" : ""}`}>
                     <div className="recente-info">
                       <b>{nome}</b>
                       {atual && <span className="etiqueta">{t.emUso}</span>}
+                      {sumiu && <span className="etiqueta ruim">{t.naoEstaNoPc}</span>}
                       <span className="caminho" title={j.caminho}>{j.caminho}</span>
                     </div>
-                    {!atual && (
+                    {sumiu && (
+                      <div className="recente-acoes">
+                        <button className="btn" onClick={() => esquecerJogo(j)} aria-label={t.removerJogo(nome)}>
+                          {t.remover}
+                        </button>
+                      </div>
+                    )}
+                    {!atual && !sumiu && (
                       <div className="recente-acoes">
                         <button className="btn" onClick={() => usarJogo(j)} aria-label={t.usarJogo(nome)}>{t.usar}</button>
                         <button className="btn fantasma" onClick={() => esquecerJogo(j)} aria-label={t.esquecerJogo(nome)}>
@@ -436,6 +481,40 @@ export function Configuracoes({ dados, onDados, avisar, onSujo, onReiniciar, onE
         </button>
       </Card>
       {teste && <Resultados titulo={t.resultadoTeste} itens={teste} />}
+
+      <Card id="secao-app" titulo={t.secoes.app} sub={t.appSub}>
+        <div className="opcoes-app">
+          <div>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={cfg.iniciar_com_windows}
+                disabled={!dados.info.suporta_inicio}
+                onChange={(e) => mudar({ iniciar_com_windows: e.target.checked })}
+              />
+              {t.iniciarComWindows}
+            </label>
+            <p className="dica">{dados.info.suporta_inicio ? t.iniciarComWindowsDica : t.soNoExeWindows}</p>
+          </div>
+          <div>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={cfg.verificar_atualizacoes}
+                onChange={(e) => mudar({ verificar_atualizacoes: e.target.checked })}
+              />
+              {t.avisarVersaoNova}
+            </label>
+            <p className="dica">{t.avisarVersaoNovaDica}</p>
+          </div>
+          {dados.info.suporta_inicio && (
+            <div>
+              <button className="btn" onClick={criarAtalho} disabled={ocupado === "atalho"}>{t.criarAtalho}</button>
+              <p className="dica">{t.criarAtalhoDica}</p>
+            </div>
+          )}
+        </div>
+      </Card>
 
       <SeusDados
         dados={dados}

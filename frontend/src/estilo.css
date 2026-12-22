@@ -371,3 +371,29 @@ details.avancado[open] summary { margin-bottom: 16px; }
 .opcao.marcada { border-color: var(--ruim); }
 .opcao input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--ruim); flex: none; }
 .opcao > span { display: grid; gap: 2px; }
+
+/* ---------- automações ---------- */
+.faixa-versao {
+  display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap;
+  padding: 10px 16px; background: var(--pri-claro); color: var(--texto); font-weight: 550;
+  border-bottom: 1px solid var(--borda);
+}
+.aviso-sumidos {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  margin: 16px 0 0; padding: 10px 14px; border-radius: 12px; font-size: 15px;
+  border: 1px solid color-mix(in srgb, var(--ruim) 35%, var(--borda));
+  background: color-mix(in srgb, var(--ruim) 6%, var(--card)); color: var(--ruim-texto);
+}
+.hero .aviso-sumidos { justify-content: center; margin: 12px auto 0; max-width: 520px; }
+.recentes li.sumiu b { color: var(--fraco); text-decoration: line-through; }
+.problemas { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.problemas li {
+  display: grid; grid-template-columns: 130px 1fr auto; align-items: center; gap: 12px;
+  padding: 10px 12px; border: 1px solid var(--borda); border-radius: 12px; background: var(--card-2);
+}
+.opcoes-app { display: grid; gap: 16px; }
+.opcoes-app .dica { margin: 4px 0 0 30px; }
+@media (max-width: 640px) {
+  .problemas li { grid-template-columns: 1fr auto; }
+  .problemas li .res-plat { grid-column: 1 / -1; }
+}

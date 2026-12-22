@@ -15,11 +15,12 @@ export interface JogoSalvo {
   args: string;
 }
 
-export type OrigemJogo = "steam" | "epic" | "riot" | "gog";
+export type OrigemJogo = "steam" | "epic" | "riot" | "gog" | "ubisoft" | "battlenet" | "ea";
 
 /** Jogo achado no PC pela busca automática do backend. */
 export interface JogoDetectado extends JogoSalvo {
   origem: OrigemJogo;
+  pasta: string;
 }
 
 export interface Config {
@@ -33,6 +34,9 @@ export interface Config {
   jogos_detectados: JogoDetectado[];
   /** Quando foi a última busca ("" = ainda não procurou). */
   jogos_detectados_em: string;
+  jogos_detectados_origens: string[];
+  iniciar_com_windows: boolean;
+  verificar_atualizacoes: boolean;
   intervalo_envio: number;
   plataformas: Record<Plataforma, boolean>;
   email: {
@@ -59,7 +63,26 @@ export interface Dados {
     sessao_navegador: boolean;
     executavel: boolean;
     caminho_exe: string;
+    /** chaveJogo() dos jogos (atual e recentes) que não estão mais no PC */
+    jogos_sumidos: string[];
+    /** dá pra iniciar com o Windows / criar atalho (só no .exe, no Windows) */
+    suporta_inicio: boolean;
+    inicio_windows: boolean;
+    atualizacao: { disponivel: boolean; versao: string; url: string } | null;
   };
+}
+
+export type AreaVerificacao = "jogo" | Plataforma;
+
+export interface ProblemaVerificacao {
+  area: AreaVerificacao;
+  codigo: string;
+  detalhe: string;
+}
+
+export interface Verificacao {
+  em: number;
+  problemas: ProblemaVerificacao[];
 }
 
 export interface Resultado {
@@ -70,7 +93,7 @@ export interface Resultado {
 }
 
 export interface RespostaJogar {
-  jogo: { ok: boolean; erro: string };
+  jogo: { ok: boolean; erro: string; ja_aberto?: boolean };
   resultados: Resultado[];
 }
 
@@ -151,6 +174,9 @@ export const api = {
   jogar: (chamarGalera: boolean) => chamar<RespostaJogar>("POST", "/api/jogar", { chamar: chamarGalera }),
   login: () => chamar<{ ok: boolean }>("POST", "/api/login"),
   detectarJogos: () => chamar<Dados>("POST", "/api/jogos/detectar"),
+  verificacao: () => chamar<Verificacao>("GET", "/api/verificacao"),
+  verificarAgora: () => chamar<Verificacao>("POST", "/api/verificacao", { forcar: true }),
+  criarAtalho: () => chamar<{ ok: boolean; caminho: string }>("POST", "/api/atalho"),
   testarDiscord: () => chamar<TesteConexao>("POST", "/api/testar/discord"),
   testarEmail: () => chamar<TesteConexao>("POST", "/api/testar/email"),
   apagarDados: () => chamar<Dados & { apagados: string[] }>("POST", "/api/dados/apagar", { confirmar: true }),

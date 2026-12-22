@@ -15,10 +15,13 @@ function dados(idioma: "" | "pt" | "en" = "pt"): Dados {
         { nome: "CS", caminho: "steam://rungameid/730", args: "" },
       ],
       jogos_detectados: [
-        { nome: "VALORANT", caminho: "C:\\Riot\\RiotClientServices.exe", args: "--launch-product=valorant --launch-patchline=live", origem: "riot" },
-        { nome: "League of Legends", caminho: "C:\\Riot\\RiotClientServices.exe", args: "--launch-product=league_of_legends --launch-patchline=live", origem: "riot" },
+        { nome: "VALORANT", caminho: "C:\\Riot\\RiotClientServices.exe", args: "--launch-product=valorant --launch-patchline=live", origem: "riot", pasta: "" },
+        { nome: "League of Legends", caminho: "C:\\Riot\\RiotClientServices.exe", args: "--launch-product=league_of_legends --launch-patchline=live", origem: "riot", pasta: "" },
       ],
       jogos_detectados_em: "2026-12-22T10:00:00+00:00",
+      jogos_detectados_origens: ["steam", "riot"],
+      iniciar_com_windows: false,
+      verificar_atualizacoes: true,
       intervalo_envio: 2,
       plataformas: { discord: true, whatsapp: false, instagram: false, email: true },
       email: { smtp_host: "smtp.gmail.com", smtp_port: 587, usuario: "", remetente_nome: "", assunto: "Bora?" },
@@ -32,7 +35,8 @@ function dados(idioma: "" | "pt" | "en" = "pt"): Dados {
       user_agent: "",
     },
     segredos: { discord_bot_token: true, smtp_senha: false },
-    info: { pasta: "C:\\dados", versao: "2.0.0", login_aberto: false, sessao_navegador: false, executavel: false, caminho_exe: "" },
+    info: { pasta: "C:\\dados", versao: "2.0.0", login_aberto: false, sessao_navegador: false, executavel: false, caminho_exe: "",
+      jogos_sumidos: [], suporta_inicio: false, inicio_windows: false, atualizacao: null },
   };
 }
 
@@ -42,12 +46,20 @@ const json = (corpo: unknown, status = 200) =>
 let chamadas: { url: string; init?: RequestInit }[] = [];
 let idiomaSalvo: "" | "pt" | "en" = "pt";
 let ehExecutavel = false;
+let sumidos: string[] = [];
+let problemas: { area: string; codigo: string; detalhe: string }[] = [];
+let jaAberto = false;
+let atualizacao: Dados["info"]["atualizacao"] = null;
 
 beforeEach(() => {
   _resetarToken();
   chamadas = [];
   idiomaSalvo = "pt";
   ehExecutavel = false;
+  sumidos = [];
+  problemas = [];
+  jaAberto = false;
+  atualizacao = null;
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     chamadas.push({ url, init });
     if (url === "/api/sessao") return json({ token: "t" });
@@ -55,6 +67,9 @@ beforeEach(() => {
       const d = dados(idiomaSalvo);
       d.info.executavel = ehExecutavel;
       d.info.caminho_exe = ehExecutavel ? "C:\\Jogos\\callGaming.exe" : "";
+      d.info.suporta_inicio = ehExecutavel;
+      d.info.jogos_sumidos = sumidos;
+      d.info.atualizacao = atualizacao;
       return json(d);
     }
     if (url === "/api/config" && init?.method === "PUT") {
@@ -65,7 +80,7 @@ beforeEach(() => {
     if (url === "/api/testar/discord") return json({ ok: true, bot: "MeuBot" });
     if (url === "/api/jogos/detectar") {
       const d = dados();
-      d.config.jogos_detectados = [{ nome: "Fortnite", caminho: "com.epicgames.launcher://apps/fn%3A1%3AFortnite?action=launch&silent=true", args: "", origem: "epic" }];
+      d.config.jogos_detectados = [{ nome: "Fortnite", caminho: "com.epicgames.launcher://apps/fn%3A1%3AFortnite?action=launch&silent=true", args: "", origem: "epic", pasta: "" }];
       return json(d);
     }
     if (url === "/api/dados/apagar") {
@@ -75,9 +90,11 @@ beforeEach(() => {
       return json({ ...d, apagados: [".env", "config.json"] });
     }
     if (url === "/api/desinstalar") return json({ ok: true });
+    if (url === "/api/verificacao") return json({ em: 1, problemas });
+    if (url === "/api/atalho") return json({ ok: true, caminho: "C:\\Desktop\\callGaming.lnk" });
     if (url === "/api/jogar") {
       return json({
-        jogo: { ok: true, erro: "" },
+        jogo: { ok: true, erro: "", ja_aberto: jaAberto },
         resultados: [
           { plataforma: "discord", contato: "Amigo", ok: true, erro: "" },
           { plataforma: "email", contato: "Amigo", ok: false, erro: "email/senha SMTP não configurados" },
@@ -327,5 +344,75 @@ describe("jogos encontrados no PC", () => {
     await waitFor(() => expect(screen.getByRole("heading", { name: "VALORANT" })).toBeTruthy());
     const put = chamadas.find((c) => c.url === "/api/config" && c.init?.method === "PUT")!;
     expect(JSON.parse(put.init!.body as string).jogo_args).toBe("--launch-product=valorant --launch-patchline=live");
+  });
+});
+
+describe("automações", () => {
+  it("avisa dos jogos que sumiram e remove da lista", async () => {
+    sumidos = ["steam://rungameid/730|"];
+    render(<App />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Configurações" }));
+    expect(screen.getByText(/1 jogo da lista não está mais no PC/)).toBeTruthy();
+    expect(screen.getByText("não está mais no PC")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Remover da lista" }));
+    expect(screen.queryByText(/não está mais no PC/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Usar CS" })).toBeNull();
+    expect(screen.getByText("Você tem alterações não salvas")).toBeTruthy();
+  });
+
+  it("jogo atual sumiu: tira da lista pela tela Jogar", async () => {
+    sumidos = ["c:\\games\\valorant.exe|"];
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Tirar da lista" }));
+    await waitFor(() => {
+      const put = chamadas.find((c) => c.url === "/api/config" && c.init?.method === "PUT")!;
+      const corpo = JSON.parse(put.init!.body as string);
+      expect(corpo.jogo).toBe("");
+      expect(corpo.jogos_recentes.map((j: { caminho: string }) => j.caminho)).toEqual(["steam://rungameid/730"]);
+    });
+  });
+
+  it("jogo já aberto: avisa que só chamou a galera", async () => {
+    jaAberto = true;
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Chamar a galera e jogar" }));
+    expect(await screen.findByText("Já estava aberto")).toBeTruthy();
+  });
+
+  it("mostra o que a verificação automática achou e leva pra resolver", async () => {
+    problemas = [{ area: "discord", codigo: "token_recusado", detalhe: "chave inválida" }];
+    render(<App />);
+    expect(await screen.findByText("O Discord recusou o token do bot")).toBeTruthy();
+    expect(screen.getByText(/chave inválida/)).toBeTruthy();
+  });
+
+  it("opções do app: iniciar com o Windows só no .exe", async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Configurações" }));
+    const inicio = screen.getByLabelText("Iniciar com o Windows") as HTMLInputElement;
+    expect(inicio.disabled).toBe(true);
+    expect(screen.getByText("Só no app instalado (.exe) no Windows.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Criar atalho na área de trabalho" })).toBeNull();
+  });
+
+  it("no .exe liga o iniciar com o Windows e cria o atalho", async () => {
+    ehExecutavel = true;
+    render(<App />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Configurações" }));
+    fireEvent.click(screen.getByLabelText("Iniciar com o Windows"));
+    expect(screen.getByText("Você tem alterações não salvas")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Criar atalho na área de trabalho" }));
+    expect(await screen.findByText("Atalho criado na área de trabalho")).toBeTruthy();
+  });
+
+  it("avisa quando tem versão nova, com link pro Release", async () => {
+    atualizacao = { disponivel: true, versao: "2.1.0", url: "https://github.com/lucasrennok/call-gaming/releases/tag/v2.1.0" };
+    render(<App />);
+    expect(await screen.findByText("Saiu a versão 2.1.0 do callGaming.")).toBeTruthy();
+    const link = screen.getByRole("link", { name: "Ver e baixar" }) as HTMLAnchorElement;
+    expect(link.href).toBe("https://github.com/lucasrennok/call-gaming/releases/tag/v2.1.0");
+    expect(link.rel).toBe("noreferrer");
+    fireEvent.click(screen.getByRole("button", { name: "Depois" }));
+    expect(screen.queryByText(/Saiu a versão/)).toBeNull();
   });
 });

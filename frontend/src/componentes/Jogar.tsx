@@ -1,5 +1,7 @@
-import { useId, useState } from "react";
-import { api, PLATAFORMAS, type Dados, type Plataforma, type RespostaJogar } from "../api";
+import { useEffect, useId, useState } from "react";
+import {
+  api, PLATAFORMAS, type AreaVerificacao, type Dados, type Plataforma, type RespostaJogar, type Verificacao,
+} from "../api";
 import type { Avisar, IrPara } from "../App";
 import { useIdioma } from "../i18n";
 import { chaveJogo, nomeDoJogo, prontidao } from "../validar";
@@ -19,6 +21,38 @@ export function Jogar({ dados, onDados, avisar, irPara }: Props) {
   const [resposta, setResposta] = useState<RespostaJogar | null>(null);
   const idTrocar = useId();
   const nome = nomeDoJogo(cfg.jogo, cfg.jogo_nome);
+  const [verificacao, setVerificacao] = useState<Verificacao | null>(null);
+  const [verificando, setVerificando] = useState(false);
+  const sumidos = new Set(dados.info.jogos_sumidos);
+
+  // verificação automática: o backend só testa os canais ligados e guarda o resultado
+  // (roda de novo sozinho quando algo muda), então dá pra pedir sempre que os dados mudarem
+  useEffect(() => {
+    let vivo = true;
+    api.verificacao().then((v) => vivo && setVerificacao(v)).catch(() => {});
+    return () => {
+      vivo = false;
+    };
+  }, [dados]);
+
+  const verificarDeNovo = async () => {
+    setVerificando(true);
+    try {
+      const v = await api.verificarAgora();
+      setVerificacao(v);
+      if (!v.problemas.length) avisar(t.tudoProntoAviso);
+    } catch (e) {
+      avisar((e as Error).message, true);
+    } finally {
+      setVerificando(false);
+    }
+  };
+
+  const ondeResolver = (area: AreaVerificacao, codigo: string) => {
+    if (codigo === "sem_contatos") return irPara("contatos");
+    const secao = area === "jogo" ? "jogo" : area === "instagram" ? "whatsapp" : area;
+    irPara("config", `secao-${secao}`);
+  };
 
   const quantos = (p: Plataforma) => {
     const campo = PLATAFORMAS.find((x) => x.id === p)!.campo;
@@ -48,6 +82,13 @@ export function Jogar({ dados, onDados, avisar, irPara }: Props) {
   const novosDoPc = cfg.jogos_detectados.filter((j) => !chavesRecentes.has(chaveJogo(j)));
   const opcoes = [...cfg.jogos_recentes, ...novosDoPc];
   const chaveAtual = chaveJogo({ caminho: cfg.jogo, args: cfg.jogo_args });
+  const atualSumiu = !!cfg.jogo && sumidos.has(chaveAtual);
+
+  const tirarJogoAtual = () =>
+    salvar({
+      jogo: "", jogo_args: "", jogo_nome: "",
+      jogos_recentes: cfg.jogos_recentes.filter((j) => chaveJogo(j) !== chaveAtual),
+    }, t.jogoRemovido(nome));
 
   const trocarJogo = (chave: string) => {
     const j = opcoes.find((x) => chaveJogo(x) === chave);
@@ -62,7 +103,8 @@ export function Jogar({ dados, onDados, avisar, irPara }: Props) {
       const r = await api.jogar(chamar);
       setResposta(r);
       const falhas = r.resultados.filter((x) => !x.ok).length + (r.jogo.ok ? 0 : 1);
-      avisar(falhas ? t.deuErrado(falhas) : chamar ? t.galeraChamada : t.bomJogo, falhas > 0);
+      const ok = r.jogo.ja_aberto ? (chamar ? t.jaAbertoChamou : t.jaAberto) : chamar ? t.galeraChamada : t.bomJogo;
+      avisar(falhas ? t.deuErrado(falhas) : ok, falhas > 0);
     } catch (e) {
       avisar((e as Error).message, true);
     } finally {
@@ -84,7 +126,9 @@ export function Jogar({ dados, onDados, avisar, irPara }: Props) {
               {cfg.jogos_recentes.length > 0 && (
                 <optgroup label={t.usadosRecentemente}>
                   {cfg.jogos_recentes.map((j) => (
-                    <option key={chaveJogo(j)} value={chaveJogo(j)}>{nomeDoJogo(j.caminho, j.nome)}</option>
+                    <option key={chaveJogo(j)} value={chaveJogo(j)}>
+                      {nomeDoJogo(j.caminho, j.nome)}{sumidos.has(chaveJogo(j)) ? ` (${t.naoEstaNoPc})` : ""}
+                    </option>
                   ))}
                 </optgroup>
               )}
@@ -97,6 +141,12 @@ export function Jogar({ dados, onDados, avisar, irPara }: Props) {
               )}
             </select>
           </div>
+        )}
+        {atualSumiu && (
+          <p className="aviso-sumidos" role="status">
+            <span>{t.jogoAtualSumiu}</span>
+            <button className="btn" onClick={tirarJogoAtual} disabled={!!ocupado}>{t.tirarDaLista}</button>
+          </p>
         )}
         {!cfg.jogo && opcoes.length === 0 && (
           <button className="link" onClick={() => irPara("config", "secao-jogo")}>{t.escolherJogo}</button>
@@ -130,6 +180,36 @@ export function Jogar({ dados, onDados, avisar, irPara }: Props) {
               </li>
             ))}
           </ol>
+        </Card>
+      )}
+
+      {faltam === 0 && verificacao && (
+        <Card
+          titulo={t.verificacaoTitulo}
+          sub={verificacao.problemas.length ? t.verificacaoProblemas(verificacao.problemas.length) : t.verificacaoOk}
+          acao={
+            <button className="btn" onClick={verificarDeNovo} disabled={verificando}>
+              {verificando ? t.verificando : t.verificarDeNovo}
+            </button>
+          }
+        >
+          {verificacao.problemas.length > 0 && (
+            <ul className="problemas">
+              {verificacao.problemas.map((p, i) => (
+                <li key={i}>
+                  <span className="res-plat">
+                    {p.area !== "jogo" && <Ponto plataforma={p.area} />}
+                    {p.area === "jogo" ? t.jogo : PLATAFORMAS.find((x) => x.id === p.area)?.nome}
+                  </span>
+                  <span>
+                    {t.problema[p.codigo] ?? p.codigo}
+                    {p.detalhe && <span className="fraco"> · {p.detalhe}</span>}
+                  </span>
+                  <button className="btn" onClick={() => ondeResolver(p.area, p.codigo)}>{t.resolver}</button>
+                </li>
+              ))}
+            </ul>
+          )}
         </Card>
       )}
 

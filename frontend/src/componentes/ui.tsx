@@ -135,7 +135,7 @@ export function Estado({ ok, children }: { ok: boolean | null; children: ReactNo
 
 export function Resultados({ titulo, jogo, itens }: {
   titulo: string;
-  jogo?: { ok: boolean; erro: string };
+  jogo?: { ok: boolean; erro: string; ja_aberto?: boolean };
   itens: Resultado[];
 }) {
   const { t } = useIdioma();
@@ -153,7 +153,7 @@ export function Resultados({ titulo, jogo, itens }: {
         {jogo && (
           <li>
             <span className="res-plat">{t.jogo}</span>
-            <span>{jogo.ok ? t.aberto : jogo.erro}</span>
+            <span>{jogo.ok ? (jogo.ja_aberto ? t.jaEstavaAberto : t.aberto) : jogo.erro}</span>
             <span className={jogo.ok ? "ok" : "falha"}>{jogo.ok ? t.abriu : t.falhou}</span>
           </li>
         )}

@@ -13,6 +13,25 @@ export type IrPara = (aba: Aba, secao?: string) => void;
 
 const ABAS: Aba[] = ["jogar", "contatos", "config"];
 
+/** Traz do backend só o que ele preenche sozinho (busca de jogos, versão nova). */
+export function mesclarFundo(atual: Dados, novo: Dados): Dados {
+  return {
+    ...atual,
+    config: {
+      ...atual.config,
+      jogos_detectados: novo.config.jogos_detectados,
+      jogos_detectados_em: novo.config.jogos_detectados_em,
+      jogos_detectados_origens: novo.config.jogos_detectados_origens,
+    },
+    info: {
+      ...atual.info,
+      jogos_sumidos: novo.info.jogos_sumidos,
+      atualizacao: novo.info.atualizacao,
+      inicio_windows: novo.info.inicio_windows,
+    },
+  };
+}
+
 export default function App() {
   const [dados, setDados] = useState<Dados | null>(null);
   const [idioma, setIdioma] = useState<Idioma>(idiomaDoNavegador);
@@ -22,6 +41,7 @@ export default function App() {
   const [aviso, setAviso] = useState<Aviso | null>(null);
   const [desligado, setDesligado] = useState(false);
   const [mensagemFinal, setMensagemFinal] = useState("");
+  const [avisoVersaoFechado, setAvisoVersaoFechado] = useState(false);
   const [versao, setVersao] = useState(0); // muda pra remontar a aba (ex: depois de apagar os dados)
   const secaoPendente = useRef<string | null>(null);
   const botoesAba = useRef<Record<Aba, HTMLButtonElement | null>>({ jogar: null, contatos: null, config: null });
@@ -58,33 +78,24 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ao abrir, o backend procura os jogos do PC em segundo plano: busca a lista quando ficar pronta
-  const procurouJogos = !!dados?.config.jogos_detectados_em;
+  // ao abrir, o backend procura os jogos do PC e se tem versão nova em segundo plano:
+  // busca de novo algumas vezes e traz só esses campos (o resto pode estar sendo editado)
+  const carregou = !!dados;
   useEffect(() => {
-    if (!dados || procurouJogos) return;
+    if (!carregou) return;
     let tentativas = 0;
     const timer = setInterval(async () => {
       tentativas += 1;
       try {
         const d = await api.carregar();
-        if (d.config.jogos_detectados_em || tentativas >= 10) {
-          clearInterval(timer);
-          setDados((atual) => atual && {
-            ...atual,
-            config: {
-              ...atual.config,
-              jogos_detectados: d.config.jogos_detectados,
-              jogos_detectados_em: d.config.jogos_detectados_em || "-",
-            },
-          });
-        }
+        setDados((atual) => atual && mesclarFundo(atual, d));
+        if ((d.config.jogos_detectados_em && tentativas >= 3) || tentativas >= 10) clearInterval(timer);
       } catch {
         if (tentativas >= 10) clearInterval(timer);
       }
     }, 1500);
     return () => clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [!!dados, procurouJogos]);
+  }, [carregou]);
 
   useEffect(() => {
     const antes = (e: BeforeUnloadEvent) => {
@@ -219,6 +230,14 @@ export default function App() {
           <button className="btn fantasma" onClick={desligar}>{t.fecharApp}</button>
         </div>
       </header>
+
+      {dados.info.atualizacao?.disponivel && !avisoVersaoFechado && (
+        <div className="faixa-versao" role="status">
+          <span>{t.versaoNova(dados.info.atualizacao.versao)}</span>
+          <a className="btn pri" href={dados.info.atualizacao.url} target="_blank" rel="noreferrer">{t.verVersaoNova}</a>
+          <button className="btn fantasma" onClick={() => setAvisoVersaoFechado(true)}>{t.depois}</button>
+        </div>
+      )}
 
       <main id="conteudo" tabIndex={-1}>
         {/* key: ao trocar de idioma a aba remonta com os textos/padrões novos */}

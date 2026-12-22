@@ -63,14 +63,15 @@ describe("formatarMensagem (igual ao backend)", () => {
 describe("prontidao", () => {
   const base = (): Dados => ({
     config: {
-      idioma: "pt", jogo: "", jogo_args: "", jogo_nome: "", jogos_recentes: [], jogos_detectados: [], jogos_detectados_em: "", intervalo_envio: 2,
+      idioma: "pt", jogo: "", jogo_args: "", jogo_nome: "", jogos_recentes: [], jogos_detectados: [], jogos_detectados_em: "", jogos_detectados_origens: [],
+      iniciar_com_windows: false, verificar_atualizacoes: true, intervalo_envio: 2,
       plataformas: { discord: true, whatsapp: true, instagram: false, email: true },
       email: { smtp_host: "smtp.gmail.com", smtp_port: 587, usuario: "", remetente_nome: "", assunto: "" },
       contatos: [{ ...contatoVazio(), nome: "A", discord_id: "123456789012345678" }],
       mensagens: [], mostrar_navegador: false, perfil_dir: "", user_agent: "",
     },
     segredos: { discord_bot_token: false, smtp_senha: false },
-    info: { pasta: "", versao: "", login_aberto: false, sessao_navegador: false, executavel: false, caminho_exe: "" },
+    info: { pasta: "", versao: "", login_aberto: false, sessao_navegador: false, executavel: false, caminho_exe: "", jogos_sumidos: [], suporta_inicio: false, inicio_windows: false, atualizacao: null },
   });
 
   it("formata em inglês com o texto de jogo do idioma", () => {
