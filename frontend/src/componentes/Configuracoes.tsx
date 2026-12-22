@@ -1,8 +1,10 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { api, type Config, type Dados, type NovosSegredos, type Resultado, type TesteConexao } from "../api";
+import {
+  api, type Config, type Dados, type JogoSalvo, type NovosSegredos, type Resultado, type TesteConexao,
+} from "../api";
 import type { Avisar } from "../App";
 import { useIdioma } from "../i18n";
-import { formatarMensagem, nomeDoJogo } from "../validar";
+import { chaveJogo, formatarMensagem, nomeDoJogo } from "../validar";
 import { BarraSalvar, Campo, Card, Estado, Ponto, Resultados } from "./ui";
 import { SeusDados } from "./SeusDados";
 
@@ -28,6 +30,9 @@ const SECOES = ["jogo", "mensagens", "discord", "email", "whatsapp", "teste", "d
 
 type Segredo = keyof NovosSegredos;
 
+/** Campos que só o backend muda: ficam fora da comparação de "alterações não salvas". */
+const semDetectados = (c: Config) => ({ ...c, jogos_detectados: [], jogos_detectados_em: "" });
+
 export function Configuracoes({ dados, onDados, avisar, onSujo, onReiniciar, onEncerrado }: Props) {
   const { t } = useIdioma();
   const [cfg, setCfg] = useState<Config>(dados.config);
@@ -43,7 +48,7 @@ export function Configuracoes({ dados, onDados, avisar, onSujo, onReiniciar, onE
 
   const listaMensagens = mensagens.split("\n").map((m) => m.trim()).filter(Boolean);
   const sujo =
-    JSON.stringify({ ...cfg, mensagens: listaMensagens }) !== JSON.stringify(dados.config) ||
+    JSON.stringify(semDetectados({ ...cfg, mensagens: listaMensagens })) !== JSON.stringify(semDetectados(dados.config)) ||
     seg.discord_bot_token !== undefined ||
     seg.smtp_senha !== undefined;
   useEffect(() => onSujo(sujo), [sujo, onSujo]);
@@ -97,13 +102,23 @@ export function Configuracoes({ dados, onDados, avisar, onSujo, onReiniciar, onE
     }
   };
 
-  const usarJogo = (caminho: string) => {
-    const j = cfg.jogos_recentes.find((x) => x.caminho === caminho);
-    if (j) mudar({ jogo: j.caminho, jogo_args: j.args, jogo_nome: j.nome });
-  };
+  const usarJogo = (j: JogoSalvo) => mudar({ jogo: j.caminho, jogo_args: j.args, jogo_nome: j.nome });
 
-  const esquecerJogo = (caminho: string) =>
-    mudar({ jogos_recentes: cfg.jogos_recentes.filter((j) => j.caminho !== caminho) });
+  const esquecerJogo = (j: JogoSalvo) =>
+    mudar({ jogos_recentes: cfg.jogos_recentes.filter((x) => chaveJogo(x) !== chaveJogo(j)) });
+
+  const procurarJogos = async () => {
+    setOcupado("detectar");
+    try {
+      const novo = await api.detectarJogos();
+      onDados(novo); // a lista vem de dados.config, então o que você está editando continua igual
+      avisar(t.jogosEncontrados(novo.config.jogos_detectados.length));
+    } catch (e) {
+      avisar((e as Error).message, true);
+    } finally {
+      setOcupado(null);
+    }
+  };
 
   const inserirVariavel = (chave: string) => {
     const t = textoRef.current;
@@ -147,6 +162,11 @@ export function Configuracoes({ dados, onDados, avisar, onSujo, onReiniciar, onE
   };
 
   const recentes = cfg.jogos_recentes.filter((j) => j.caminho);
+  const detectados = dados.config.jogos_detectados;
+  const chaveAtual = chaveJogo({ caminho: cfg.jogo, args: cfg.jogo_args });
+  const sugestoes = [...recentes, ...detectados].filter(
+    (j, i, todos) => todos.findIndex((x) => x.caminho === j.caminho) === i,
+  );
 
   return (
     <>
@@ -172,18 +192,53 @@ export function Configuracoes({ dados, onDados, avisar, onSujo, onReiniciar, onE
                 spellCheck={false}
                 placeholder="C:\Riot Games\Riot Client"
                 onChange={(e) => {
-                  const igual = cfg.jogos_recentes.find((j) => j.caminho === e.target.value);
-                  if (igual) usarJogo(igual.caminho);
+                  const igual = sugestoes.find((j) => j.caminho === e.target.value);
+                  if (igual) usarJogo(igual);
                   else mudar({ jogo: e.target.value });
                 }}
               />
             </Campo>
             <datalist id={idLista}>
-              {recentes.map((j) => (
+              {sugestoes.map((j) => (
                 <option key={j.caminho} value={j.caminho}>{nomeDoJogo(j.caminho, j.nome)}</option>
               ))}
             </datalist>
           </div>
+        </div>
+
+        <div className="recentes detectados">
+          <div className="titulo-linha">
+            <h3 className="subtitulo">{t.encontradosNoPc}</h3>
+            <button className="btn" onClick={procurarJogos} disabled={ocupado === "detectar"}>
+              {ocupado === "detectar" ? t.procurando : t.procurarDeNovo}
+            </button>
+          </div>
+          {detectados.length > 0 ? (
+            <ul>
+              {detectados.map((j) => {
+                const atual = chaveJogo(j) === chaveAtual;
+                return (
+                  <li key={chaveJogo(j)} className={atual ? "atual" : ""}>
+                    <div className="recente-info">
+                      <b>{j.nome}</b>
+                      <span className={`etiqueta origem o-${j.origem}`}>{t.origens[j.origem]}</span>
+                      {atual && <span className="etiqueta">{t.emUso}</span>}
+                    </div>
+                    {!atual && (
+                      <div className="recente-acoes">
+                        <button className="btn" onClick={() => usarJogo(j)} aria-label={t.usarJogo(j.nome)}>{t.usar}</button>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="fraco pequeno">
+              {dados.config.jogos_detectados_em ? t.nenhumEncontrado : t.procurandoPrimeiraVez}
+            </p>
+          )}
+          <p className="dica">{t.detectadosDica}</p>
         </div>
 
         {recentes.length > 0 && (
@@ -191,10 +246,10 @@ export function Configuracoes({ dados, onDados, avisar, onSujo, onReiniciar, onE
             <h3 className="subtitulo">{t.usadosRecentemente}</h3>
             <ul>
               {recentes.map((j) => {
-                const atual = j.caminho.toLowerCase() === cfg.jogo.toLowerCase();
+                const atual = chaveJogo(j) === chaveAtual;
                 const nome = nomeDoJogo(j.caminho, j.nome);
                 return (
-                  <li key={j.caminho} className={atual ? "atual" : ""}>
+                  <li key={chaveJogo(j)} className={atual ? "atual" : ""}>
                     <div className="recente-info">
                       <b>{nome}</b>
                       {atual && <span className="etiqueta">{t.emUso}</span>}
@@ -202,8 +257,8 @@ export function Configuracoes({ dados, onDados, avisar, onSujo, onReiniciar, onE
                     </div>
                     {!atual && (
                       <div className="recente-acoes">
-                        <button className="btn" onClick={() => usarJogo(j.caminho)} aria-label={t.usarJogo(nome)}>{t.usar}</button>
-                        <button className="btn fantasma" onClick={() => esquecerJogo(j.caminho)} aria-label={t.esquecerJogo(nome)}>
+                        <button className="btn" onClick={() => usarJogo(j)} aria-label={t.usarJogo(nome)}>{t.usar}</button>
+                        <button className="btn fantasma" onClick={() => esquecerJogo(j)} aria-label={t.esquecerJogo(nome)}>
                           {t.esquecer}
                         </button>
                       </div>

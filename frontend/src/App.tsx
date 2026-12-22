@@ -58,6 +58,34 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // ao abrir, o backend procura os jogos do PC em segundo plano: busca a lista quando ficar pronta
+  const procurouJogos = !!dados?.config.jogos_detectados_em;
+  useEffect(() => {
+    if (!dados || procurouJogos) return;
+    let tentativas = 0;
+    const timer = setInterval(async () => {
+      tentativas += 1;
+      try {
+        const d = await api.carregar();
+        if (d.config.jogos_detectados_em || tentativas >= 10) {
+          clearInterval(timer);
+          setDados((atual) => atual && {
+            ...atual,
+            config: {
+              ...atual.config,
+              jogos_detectados: d.config.jogos_detectados,
+              jogos_detectados_em: d.config.jogos_detectados_em || "-",
+            },
+          });
+        }
+      } catch {
+        if (tentativas >= 10) clearInterval(timer);
+      }
+    }, 1500);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [!!dados, procurouJogos]);
+
   useEffect(() => {
     const antes = (e: BeforeUnloadEvent) => {
       if (sujo) e.preventDefault();

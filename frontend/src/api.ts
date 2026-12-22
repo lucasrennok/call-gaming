@@ -15,6 +15,13 @@ export interface JogoSalvo {
   args: string;
 }
 
+export type OrigemJogo = "steam" | "epic" | "riot" | "gog";
+
+/** Jogo achado no PC pela busca automática do backend. */
+export interface JogoDetectado extends JogoSalvo {
+  origem: OrigemJogo;
+}
+
 export interface Config {
   /** "" = ainda não escolhido (usa o idioma do navegador). */
   idioma: "" | "pt" | "en";
@@ -22,6 +29,10 @@ export interface Config {
   jogo_args: string;
   jogo_nome: string;
   jogos_recentes: JogoSalvo[];
+  /** Só o backend preenche (busca automática); o que o painel manda é ignorado. */
+  jogos_detectados: JogoDetectado[];
+  /** Quando foi a última busca ("" = ainda não procurou). */
+  jogos_detectados_em: string;
   intervalo_envio: number;
   plataformas: Record<Plataforma, boolean>;
   email: {
@@ -139,6 +150,7 @@ export const api = {
   enviar: () => chamar<{ resultados: Resultado[] }>("POST", "/api/enviar"),
   jogar: (chamarGalera: boolean) => chamar<RespostaJogar>("POST", "/api/jogar", { chamar: chamarGalera }),
   login: () => chamar<{ ok: boolean }>("POST", "/api/login"),
+  detectarJogos: () => chamar<Dados>("POST", "/api/jogos/detectar"),
   testarDiscord: () => chamar<TesteConexao>("POST", "/api/testar/discord"),
   testarEmail: () => chamar<TesteConexao>("POST", "/api/testar/email"),
   apagarDados: () => chamar<Dados & { apagados: string[] }>("POST", "/api/dados/apagar", { confirmar: true }),

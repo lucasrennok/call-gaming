@@ -33,6 +33,11 @@ export function contatoValido(c: Contato): boolean {
   );
 }
 
+/** Mesmo lançador com argumentos diferentes (ex: Riot) são jogos diferentes. Igual a JogoSalvo.chave(). */
+export function chaveJogo(j: { caminho: string; args: string }): string {
+  return `${j.caminho.toLowerCase()}|${j.args}`;
+}
+
 /** Igual a jogo.nome_amigavel no backend. */
 export function nomeDoJogo(caminho: string, apelido = ""): string {
   if (apelido.trim()) return apelido.trim();

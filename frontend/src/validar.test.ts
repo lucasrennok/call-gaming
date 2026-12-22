@@ -63,7 +63,7 @@ describe("formatarMensagem (igual ao backend)", () => {
 describe("prontidao", () => {
   const base = (): Dados => ({
     config: {
-      idioma: "pt", jogo: "", jogo_args: "", jogo_nome: "", jogos_recentes: [], intervalo_envio: 2,
+      idioma: "pt", jogo: "", jogo_args: "", jogo_nome: "", jogos_recentes: [], jogos_detectados: [], jogos_detectados_em: "", intervalo_envio: 2,
       plataformas: { discord: true, whatsapp: true, instagram: false, email: true },
       email: { smtp_host: "smtp.gmail.com", smtp_port: 587, usuario: "", remetente_nome: "", assunto: "" },
       contatos: [{ ...contatoVazio(), nome: "A", discord_id: "123456789012345678" }],

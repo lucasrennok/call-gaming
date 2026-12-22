@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import { api, PLATAFORMAS, type Dados, type Plataforma, type RespostaJogar } from "../api";
 import type { Avisar, IrPara } from "../App";
 import { useIdioma } from "../i18n";
-import { nomeDoJogo, prontidao } from "../validar";
+import { chaveJogo, nomeDoJogo, prontidao } from "../validar";
 import { Card, Ponto, Resultados } from "./ui";
 
 interface Props {
@@ -43,8 +43,14 @@ export function Jogar({ dados, onDados, avisar, irPara }: Props) {
     }
   };
 
-  const trocarJogo = (caminho: string) => {
-    const j = cfg.jogos_recentes.find((x) => x.caminho === caminho);
+  // recentes primeiro; depois os achados no PC que ainda não estão nos recentes
+  const chavesRecentes = new Set(cfg.jogos_recentes.map(chaveJogo));
+  const novosDoPc = cfg.jogos_detectados.filter((j) => !chavesRecentes.has(chaveJogo(j)));
+  const opcoes = [...cfg.jogos_recentes, ...novosDoPc];
+  const chaveAtual = chaveJogo({ caminho: cfg.jogo, args: cfg.jogo_args });
+
+  const trocarJogo = (chave: string) => {
+    const j = opcoes.find((x) => chaveJogo(x) === chave);
     if (!j) return;
     salvar({ jogo: j.caminho, jogo_args: j.args, jogo_nome: j.nome }, t.jogoTrocado(nomeDoJogo(j.caminho, j.nome)));
   };
@@ -70,17 +76,29 @@ export function Jogar({ dados, onDados, avisar, irPara }: Props) {
         <p className="hero-rotulo">{t.hojeVaiDe}</p>
         <h1 id="titulo-jogo">{nome || t.nenhumJogo}</h1>
 
-        {cfg.jogos_recentes.length > 1 && (
+        {opcoes.length > (cfg.jogo ? 1 : 0) && (
           <div className="trocar-jogo">
-            <label htmlFor={idTrocar}>{t.trocarJogo}</label>
-            <select id={idTrocar} value={cfg.jogo} onChange={(e) => trocarJogo(e.target.value)} disabled={!!ocupado}>
-              {cfg.jogos_recentes.map((j) => (
-                <option key={j.caminho} value={j.caminho}>{nomeDoJogo(j.caminho, j.nome)}</option>
-              ))}
+            <label htmlFor={idTrocar}>{cfg.jogo ? t.trocarJogo : t.escolherDaLista}</label>
+            <select id={idTrocar} value={cfg.jogo ? chaveAtual : ""} onChange={(e) => trocarJogo(e.target.value)} disabled={!!ocupado}>
+              {!cfg.jogo && <option value="" disabled>{t.selecione}</option>}
+              {cfg.jogos_recentes.length > 0 && (
+                <optgroup label={t.usadosRecentemente}>
+                  {cfg.jogos_recentes.map((j) => (
+                    <option key={chaveJogo(j)} value={chaveJogo(j)}>{nomeDoJogo(j.caminho, j.nome)}</option>
+                  ))}
+                </optgroup>
+              )}
+              {novosDoPc.length > 0 && (
+                <optgroup label={t.encontradosNoPc}>
+                  {novosDoPc.map((j) => (
+                    <option key={chaveJogo(j)} value={chaveJogo(j)}>{j.nome}</option>
+                  ))}
+                </optgroup>
+              )}
             </select>
           </div>
         )}
-        {!cfg.jogo && (
+        {!cfg.jogo && opcoes.length === 0 && (
           <button className="link" onClick={() => irPara("config", "secao-jogo")}>{t.escolherJogo}</button>
         )}
 

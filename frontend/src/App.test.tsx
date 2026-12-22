@@ -14,6 +14,11 @@ function dados(idioma: "" | "pt" | "en" = "pt"): Dados {
         { nome: "", caminho: "C:\\Games\\Valorant.exe", args: "" },
         { nome: "CS", caminho: "steam://rungameid/730", args: "" },
       ],
+      jogos_detectados: [
+        { nome: "VALORANT", caminho: "C:\\Riot\\RiotClientServices.exe", args: "--launch-product=valorant --launch-patchline=live", origem: "riot" },
+        { nome: "League of Legends", caminho: "C:\\Riot\\RiotClientServices.exe", args: "--launch-product=league_of_legends --launch-patchline=live", origem: "riot" },
+      ],
+      jogos_detectados_em: "2026-12-22T10:00:00+00:00",
       intervalo_envio: 2,
       plataformas: { discord: true, whatsapp: false, instagram: false, email: true },
       email: { smtp_host: "smtp.gmail.com", smtp_port: 587, usuario: "", remetente_nome: "", assunto: "Bora?" },
@@ -58,6 +63,11 @@ beforeEach(() => {
       return json(d);
     }
     if (url === "/api/testar/discord") return json({ ok: true, bot: "MeuBot" });
+    if (url === "/api/jogos/detectar") {
+      const d = dados();
+      d.config.jogos_detectados = [{ nome: "Fortnite", caminho: "com.epicgames.launcher://apps/fn%3A1%3AFortnite?action=launch&silent=true", args: "", origem: "epic" }];
+      return json(d);
+    }
     if (url === "/api/dados/apagar") {
       const d = dados(idiomaSalvo);
       d.config.contatos = [];
@@ -175,7 +185,7 @@ describe("tela Jogar: trocar jogo", () => {
   it("troca pelo seletor de jogos recentes e salva", async () => {
     render(<App />);
     const seletor = (await screen.findByLabelText("Trocar jogo")) as HTMLSelectElement;
-    fireEvent.change(seletor, { target: { value: "steam://rungameid/730" } });
+    fireEvent.change(seletor, { target: { value: "steam://rungameid/730|" } });
     await waitFor(() => expect(screen.getByRole("heading", { name: "CS" })).toBeTruthy());
     const put = chamadas.find((c) => c.url === "/api/config" && c.init?.method === "PUT")!;
     expect(JSON.parse(put.init!.body as string).jogo).toBe("steam://rungameid/730");
@@ -282,5 +292,40 @@ describe("seus dados", () => {
     fireEvent.click(await screen.findByRole("tab", { name: "Settings" }));
     fireEvent.click(screen.getByRole("button", { name: "Delete all data…" }));
     expect(screen.getByLabelText("To confirm, type DELETE")).toBeTruthy();
+  });
+});
+
+describe("jogos encontrados no PC", () => {
+  it("lista os jogos achados e usa um com os argumentos certos", async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Configurações" }));
+    expect(screen.getByText("Encontrados no seu PC")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Usar League of Legends" }));
+    expect((screen.getByLabelText("Caminho do jogo") as HTMLInputElement).value).toBe("C:\\Riot\\RiotClientServices.exe");
+    expect((screen.getByLabelText(/Argumentos/) as HTMLInputElement).value).toBe(
+      "--launch-product=league_of_legends --launch-patchline=live",
+    );
+    // VALORANT usa o mesmo .exe, mas continua sendo outro jogo
+    expect(screen.getByRole("button", { name: "Usar VALORANT" })).toBeTruthy();
+  });
+
+  it("procurar de novo atualiza a lista sem marcar alterações", async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Configurações" }));
+    fireEvent.click(screen.getByRole("button", { name: "Procurar de novo" }));
+    expect(await screen.findByRole("button", { name: "Usar Fortnite" })).toBeTruthy();
+    expect(screen.getByText("Epic Games")).toBeTruthy();
+    expect(await screen.findByText("1 jogo encontrado")).toBeTruthy();
+    expect(screen.queryByText("Você tem alterações não salvas")).toBeNull();
+  });
+
+  it("a tela Jogar oferece os jogos do PC no seletor", async () => {
+    render(<App />);
+    const seletor = (await screen.findByLabelText("Trocar jogo")) as HTMLSelectElement;
+    const chave = "c:\\riot\\riotclientservices.exe|--launch-product=valorant --launch-patchline=live";
+    fireEvent.change(seletor, { target: { value: chave } });
+    await waitFor(() => expect(screen.getByRole("heading", { name: "VALORANT" })).toBeTruthy());
+    const put = chamadas.find((c) => c.url === "/api/config" && c.init?.method === "PUT")!;
+    expect(JSON.parse(put.init!.body as string).jogo_args).toBe("--launch-product=valorant --launch-patchline=live");
   });
 });
