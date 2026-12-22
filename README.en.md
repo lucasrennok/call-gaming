@@ -24,7 +24,12 @@ To quit, use **Close app** in the panel.
 
 ### What you can set up
 
-- **Game:** the app finds the games installed through **Steam**, **Epic Games**, **Riot** (VALORANT, LoL…) and **GOG** every time it opens; just pick one from the list. You can still enter a path and arguments by hand. Your last 10 games stay saved and you can switch between them on the home screen.
+- **Game:** the app finds the games installed through **Steam**, **Epic Games**, **Riot** (VALORANT, LoL…), **GOG**, **Ubisoft Connect**, **Battle.net** and **EA app** every time it opens; just pick one from the list. You can still enter a path and arguments by hand. Your last 10 games stay saved and you can switch between them on the home screen.
+- **Missing games:** if a game in the list was uninstalled or moved, it shows up marked and you can remove it (one by one or all at once).
+- **Game already open:** if the game is already running, the app doesn't open it again; it just calls the squad.
+- **Automatic check:** when it opens (and when you change something), it checks that everything is ready to play: the game, the bot token, the email login, the WhatsApp/Instagram login and whether each channel has contacts. **Only channels that are on** are checked.
+- **Start with Windows** (option in **Settings → App**, `.exe` only): opens hidden when the PC starts. Turning the option off removes it from Windows startup. There's also a button to create a desktop shortcut.
+- **New version:** when it opens, it checks the latest GitHub Release and shows a notice with the link. It only tells you: it never downloads anything on its own. You can turn it off in **Settings → App**.
 - **Messages:** one per line, a random one for each person. They support `{nome}` (contact name), `{jogo}` (game) and `{hora}` (time), with a preview.
 - **Delay between messages:** a pause between people (0 to 30 s).
 - **Connection tests:** check your Discord token (shows the bot name) and your email login without sending anything.
@@ -48,6 +53,7 @@ Also:
 - `%TEMP%\_MEI…`: the `.exe` unpacks itself there every time it opens and the app deletes it when it closes. Nothing of yours is kept there.
 - When running from source, Chromium lives in `%LOCALAPPDATA%\ms-playwright`, Playwright's default folder, which other programs may also use.
 - To use a different data folder (for testing, for example), set the `CALLGAMING_DATA` variable before opening the app.
+- With **Start with Windows** on, the app creates the `callGaming` value in `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run` (your user only). Turning the option off or uninstalling the app removes it.
 
 ### Delete your data
 
@@ -59,7 +65,7 @@ You can do the same by hand: close the app and delete the `%LOCALAPPDATA%\callGa
 
 In the `.exe`, go to **Settings → Uninstall** and choose:
 
-- **Just the app:** deletes `callGaming.exe` and keeps your settings, so you can use them again if you reinstall.
+- **Just the app:** deletes `callGaming.exe` and keeps your settings, so you can use them again if you reinstall. Either way, the app is also removed from Windows startup.
 - **App and all data:** deletes the `.exe` and the whole `%LOCALAPPDATA%\callGaming` folder, including passwords, browser session, logs and the downloaded Chromium. Nothing is left behind.
 
 After you type `UNINSTALL` to confirm, the app closes and finishes the removal by itself in the background. Windows doesn't allow deleting a program while it's open, so the removal happens right after it closes.
@@ -158,7 +164,7 @@ cd frontend && npm run typecheck && npm test
 |---|---|---|
 | `ci.yml` | push to main and PRs | ruff + pytest (Windows and Linux, Python 3.11 and 3.13), typecheck + vitest + build, and an integration test with the app running |
 | `seguranca.yml` | push, PRs, every Monday and manual | security tests, Bandit, pip-audit, npm audit, Gitleaks, CodeQL* and dependency review* |
-| `gerar-app.yml` | manual | runs CI, packages with PyInstaller, tests the executable and publishes it in Artifacts |
+| `gerar-app.yml` | manual | runs CI, packages with PyInstaller, tests the executable and publishes it in Artifacts; with **Publicar como Release** it creates the `v<version>` Release (the one the app checks to tell you about new versions) |
 
 \* CodeQL and dependency review only run on public repositories (private ones need GitHub Advanced Security).
 
@@ -167,7 +173,7 @@ cd frontend && npm run typecheck && npm test
 - listens only on `127.0.0.1`;
 - rejects a `Host` other than its own address (DNS rebinding) and an `Origin` from another site (CSRF);
 - every route requires an `X-Token` generated on each run, and no CORS is allowed;
-- validates all input (Instagram links only from `instagram.com/direct`, no line breaks in email headers or in `.env`, game only `.exe`/shortcut/`steam://`/Epic; game detection only **reads** the launchers' manifests, treats their content as untrusted and nothing leaves the PC);
+- validates all input (Instagram links only from `instagram.com/direct`, no line breaks in email headers or in `.env`, game only `.exe`/shortcut/`steam://`/Epic/`uplay://`/`battlenet://`; game detection only **reads** the launchers' manifests, treats their content as untrusted and nothing leaves the PC);
 - secrets live in the data folder's `.env` and the API only tells whether they exist (validation errors don't echo the input either);
 - no public `/docs`, with CSP, `X-Frame-Options` and `nosniff` headers.
 
@@ -176,7 +182,9 @@ cd frontend && npm run typecheck && npm test
 ```
 backend/
   callgaming/   api.py (routes and protections) · app.py (startup) · config.py (config.json + .env)
-                envios.py (Discord, email) · navegador.py (WhatsApp, Instagram) · jogo.py · detectar.py (game detection) · i18n.py · dados.py (delete/uninstall)
+                envios.py (Discord, email) · navegador.py (WhatsApp, Instagram) · jogo.py · detectar.py (game detection) · verificacao.py (what's missing to play)
+                sistema.py (game already open, start with Windows, shortcut) · atualizacao.py (Releases)
+                i18n.py · dados.py (delete/uninstall)
   tests/
 frontend/
   src/          App.tsx · api.ts · i18n.tsx (pt/en texts) · validar.ts · componentes/
