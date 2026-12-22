@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 
@@ -62,10 +63,10 @@ def test_epic_monta_o_link_do_launcher(tmp_path):
     item_epic(tmp_path, "Ruim", AppName="x?action=uninstall&")
     (tmp_path / "quebrado.item").write_text("{", encoding="utf-8")
     jogos = detectar.jogos_epic(tmp_path)
-    assert jogos == [JogoEncontrado(
+    assert [(j.nome, j.caminho, j.origem) for j in jogos] == [(
         "Fortnite",
         "com.epicgames.launcher://apps/fn%3A4fe75%3AFortnite?action=launch&silent=true",
-        origem="epic",
+        "epic",
     )]
 
 
@@ -104,7 +105,8 @@ def test_gog_so_aceita_exe_que_existe(tmp_path):
         {"gameName": "Sumiu", "exe": str(tmp_path / "nao.exe")},
         {"gameName": "Script", "exe": str(tmp_path / "a.bat")},
     ]
-    assert detectar.jogos_gog(lambda: registro) == [JogoEncontrado("The Witcher 3", str(exe), origem="gog")]
+    assert detectar.jogos_gog(lambda: registro) == [
+        JogoEncontrado("The Witcher 3", str(exe), origem="gog", pasta=str(tmp_path))]
 
 
 def test_limpar_nome_tira_quebras_e_corta():
@@ -117,6 +119,56 @@ def test_detectar_junta_ordena_e_aguenta_erro(steam, riot, tmp_path):
         raise OSError("registro indisponível")
 
     locais = Locais(steam=[steam], epic_manifestos=tmp_path / "sem-epic", riot=riot[0], gog=gog_quebrado)
-    nomes = [j.nome for j in detectar.detectar(locais)]
+    busca = detectar.detectar(locais)
+    nomes = [j.nome for j in busca.jogos]
     assert nomes == sorted(nomes, key=str.lower)
     assert "Counter-Strike 2" in nomes and "VALORANT" in nomes
+    # o GOG deu erro: não entra nas origens (aí nenhum jogo dele é marcado como "sumiu")
+    assert "gog" not in busca.origens and "steam" in busca.origens
+
+
+def test_ubisoft_battlenet_e_ea(tmp_path):
+    jogo_ea = tmp_path / "EA Games" / "Apex"
+    jogo_ea.mkdir(parents=True)
+    (jogo_ea / "r5apex.exe").write_bytes(b"")
+    fora = tmp_path / "fora.exe"
+    fora.write_bytes(b"")
+    programas = [
+        {"_chave": "Uplay Install 5059", "DisplayName": "Rainbow Six Siege", "InstallLocation": ""},
+        {"_chave": "Uplay Install x", "DisplayName": "Falso"},
+        {"_chave": "Overwatch", "DisplayName": "Overwatch", "Publisher": "Blizzard Entertainment",
+         "UninstallString": '"C:/ProgramData/Battle.net/Agent/Blizzard Uninstaller.exe" --uid=prometheus'},
+        {"_chave": "Desconhecido", "DisplayName": "Jogo Novo", "Publisher": "Blizzard Entertainment",
+         "UninstallString": "--uid=naoexiste"},
+        {"_chave": "{x}", "DisplayName": "Apex Legends", "Publisher": "Electronic Arts",
+         "InstallLocation": str(jogo_ea), "DisplayIcon": f"{jogo_ea / 'r5apex.exe'},0"},
+        {"_chave": "{y}", "DisplayName": "EA app", "Publisher": "Electronic Arts",
+         "InstallLocation": str(jogo_ea), "DisplayIcon": str(jogo_ea / "r5apex.exe")},
+        {"_chave": "{z}", "DisplayName": "Ícone de fora", "Publisher": "Electronic Arts",
+         "InstallLocation": str(jogo_ea), "DisplayIcon": str(fora)},
+    ]
+    assert [(j.nome, j.caminho) for j in detectar.jogos_ubisoft(programas)] == [
+        ("Rainbow Six Siege", "uplay://launch/5059/0")]
+    assert [(j.nome, j.caminho) for j in detectar.jogos_battlenet(programas)] == [
+        ("Overwatch", "battlenet://Pro")]
+    assert [(j.nome, j.caminho, j.pasta) for j in detectar.jogos_ea(programas)] == [
+        ("Apex Legends", str(jogo_ea / "r5apex.exe"), str(jogo_ea))]
+
+
+def test_pastas_de_instalacao(steam, riot):
+    cs = next(j for j in detectar.jogos_steam([steam]) if j.nome == "Counter-Strike 2")
+    assert cs.pasta == ""  # o manifesto de teste não tem installdir
+    pasta, exe = riot
+    jogo = pasta.parent / "VALORANT" / "live"
+    jogo.mkdir(parents=True)
+    (pasta / "Metadata" / "valorant.live" / "valorant.live.product_settings.yaml").write_text(
+        f'product_install_full_path: "{jogo.as_posix()}"\n', encoding="utf-8")
+    val = next(j for j in detectar.jogos_riot(pasta) if j.nome == "VALORANT")
+    assert Path(val.pasta) == jogo
+
+
+def test_installdir_com_caminho_e_ignorado(tmp_path):
+    (tmp_path / "steamapps").mkdir()
+    (tmp_path / "steamapps" / "appmanifest_1.acf").write_text(
+        '"AppState"\n{\n"appid" "1"\n"name" "X"\n"StateFlags" "4"\n"installdir" "..\\\\..\\\\Windows"\n}\n')
+    assert detectar.jogos_steam([tmp_path])[0].pasta == ""

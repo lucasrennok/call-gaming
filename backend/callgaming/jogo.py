@@ -10,7 +10,7 @@ from pathlib import Path
 
 from callgaming.i18n import t
 
-ESQUEMAS = ("steam://", "com.epicgames.launcher://")
+ESQUEMAS = ("steam://", "com.epicgames.launcher://", "uplay://", "battlenet://")
 EXTENSOES = (".exe", ".lnk", ".url")
 LANCADORES_NA_PASTA = ("RiotClientServices.exe",)
 
@@ -30,6 +30,10 @@ def nome_amigavel(caminho: str, apelido: str = "") -> str:
         return "Steam"
     if v.lower().startswith("com.epicgames.launcher://"):
         return "Epic Games"
+    if v.lower().startswith("uplay://"):
+        return "Ubisoft Connect"
+    if v.lower().startswith("battlenet://"):
+        return "Battle.net"
     ultimo = [p for p in v.replace("\\", "/").split("/") if p]
     ultimo = ultimo[-1] if ultimo else v
     if ultimo.lower() in ("riotclientservices.exe", "riot client"):
