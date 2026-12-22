@@ -26,6 +26,12 @@ class Falsos:
         self.jogos = []
         self.logins = 0
         self.erro_jogo = None
+        self.detectados = []
+        self.buscas = 0
+
+    def detectar(self):
+        self.buscas += 1
+        return list(self.detectados)
 
     def enviar(self, cfg, segredos):
         self.envios.append((cfg, segredos))
@@ -49,7 +55,8 @@ def falsos():
 @pytest.fixture
 def app(armazem, falsos):
     return criar_app(armazem, porta=8765, enviar=falsos.enviar, abrir_jogo=falsos.abrir_jogo,
-                     iniciar_login=falsos.iniciar_login, web=False)
+                     iniciar_login=falsos.iniciar_login, detectar_jogos=falsos.detectar,
+                     web=False)
 
 
 @pytest.fixture

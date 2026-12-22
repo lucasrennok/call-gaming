@@ -140,3 +140,49 @@ def test_javascript_com_tipo_certo_mesmo_com_registro_do_windows_errado(tmp_path
     assert c.get("/assets/index.js").headers["content-type"].startswith("text/javascript")
     assert c.get("/assets/index.css").headers["content-type"].startswith("text/css")
     assert c.get("/").headers["content-type"].startswith("text/html")
+
+
+# ------------------------------------------------------- jogos detectados
+
+def test_procurar_jogos_salva_no_config(cliente, falsos):
+    from callgaming.detectar import JogoEncontrado
+
+    falsos.detectados = [
+        JogoEncontrado("VALORANT", "C:/Riot/RiotClientServices.exe",
+                       "--launch-product=valorant --launch-patchline=live", "riot"),
+        JogoEncontrado("CS2", "steam://rungameid/730", "", "steam"),
+    ]
+    r = cliente.post("/api/jogos/detectar")
+    assert r.status_code == 200
+    cfg = r.json()["config"]
+    assert [j["nome"] for j in cfg["jogos_detectados"]] == ["VALORANT", "CS2"]
+    assert cfg["jogos_detectados"][0]["origem"] == "riot"
+    assert cfg["jogos_detectados_em"]
+
+
+def test_painel_nao_sobrescreve_jogos_detectados(cliente, falsos):
+    from callgaming.detectar import JogoEncontrado
+
+    falsos.detectados = [JogoEncontrado("CS2", "steam://rungameid/730", "", "steam")]
+    cfg = cliente.post("/api/jogos/detectar").json()["config"]
+    cfg["jogos_detectados"] = [{"nome": "Falso", "caminho": "C:/virus.exe", "origem": "gog"}]
+    cfg = cliente.put("/api/config", json=cfg).json()["config"]
+    assert [j["nome"] for j in cfg["jogos_detectados"]] == ["CS2"]
+
+
+def test_mesmo_lancador_com_args_diferentes_sao_recentes_diferentes(cliente):
+    cfg = cliente.get("/api/config").json()["config"]
+    exe = "C:/Riot/RiotClientServices.exe"
+    for produto in ("valorant", "league_of_legends"):
+        cfg["jogo"], cfg["jogo_args"] = exe, f"--launch-product={produto}"
+        cfg = cliente.put("/api/config", json=cfg).json()["config"]
+    assert [j["args"] for j in cfg["jogos_recentes"]] == [
+        "--launch-product=league_of_legends", "--launch-product=valorant"]
+
+
+def test_estado_inicial_atualiza_jogos(app, falsos, armazem):
+    from callgaming.detectar import JogoEncontrado
+
+    falsos.detectados = [JogoEncontrado("CS2", "steam://rungameid/730", "", "steam")]
+    assert app.state.atualizar_jogos() is True
+    assert [j.nome for j in armazem.carregar().jogos_detectados] == ["CS2"]

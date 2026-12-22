@@ -15,7 +15,9 @@ import logging
 import os
 import re
 import threading
+from collections.abc import Callable
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
@@ -158,6 +160,15 @@ class JogoSalvo(BaseModel):
     def _linha(cls, v: str) -> str:
         return _sem_quebra(v.strip())
 
+    def chave(self) -> tuple[str, str]:
+        """Mesmo lançador com argumentos diferentes (ex: Riot) são jogos diferentes."""
+        return self.caminho.lower(), self.args
+
+
+class JogoDetectado(JogoSalvo):
+    """Jogo achado no PC pela busca automática (ver ``detectar.py``)."""
+    origem: Literal["steam", "epic", "riot", "gog"] = "steam"
+
 
 class Config(BaseModel):
     model_config = ConfigDict(extra="ignore")
@@ -166,6 +177,9 @@ class Config(BaseModel):
     jogo_args: str = Field("", max_length=300)
     jogo_nome: str = Field("", max_length=60)
     jogos_recentes: list[JogoSalvo] = Field(default_factory=list, max_length=50)
+    # preenchidos só pelo backend (busca automática); o que vem do painel é ignorado
+    jogos_detectados: list[JogoDetectado] = Field(default_factory=list, max_length=200)
+    jogos_detectados_em: str = Field("", max_length=40)
     plataformas: Plataformas = Plataformas()
     email: EmailCfg = EmailCfg()
     contatos: list[Contato] = Field(default_factory=list, max_length=200)
@@ -185,11 +199,11 @@ class Config(BaseModel):
         recentes = list(self.jogos_recentes)
         if self.jogo:
             atual = JogoSalvo(nome=self.jogo_nome, caminho=self.jogo, args=self.jogo_args)
-            recentes = [atual] + [j for j in recentes if j.caminho.lower() != self.jogo.lower()]
-        vistos: set[str] = set()
+            recentes = [atual] + [j for j in recentes if j.chave() != atual.chave()]
+        vistos: set[tuple[str, str]] = set()
         unicos = []
         for j in recentes:
-            chave = j.caminho.lower()
+            chave = j.chave()
             if j.caminho and chave not in vistos:
                 vistos.add(chave)
                 unicos.append(j)
@@ -314,6 +328,13 @@ class Armazem:
     def salvar(self, cfg: Config) -> None:
         with self._trava:
             _gravar(self.arq_config, cfg.model_dump_json(indent=2))
+
+    def atualizar(self, mudar: Callable[[Config], Config]) -> Config:
+        """Lê, muda e grava sem outra gravação no meio (ex: busca de jogos x painel)."""
+        with self._trava:
+            novo = mudar(self.carregar())
+            self.salvar(novo)
+            return novo
 
     def _migrar_segredos(self, bruto: dict) -> None:
         """Versões antigas guardavam token e senha no config.json: passa pro .env."""

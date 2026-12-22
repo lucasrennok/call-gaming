@@ -54,6 +54,8 @@ def main(argv: list[str] | None = None) -> None:
                                              log_config=None, log_level="warning"))
     app.state.desligar = lambda: setattr(servidor, "should_exit", True)
 
+    # procura os jogos do PC em segundo plano, sem atrasar a abertura do painel
+    threading.Thread(target=app.state.atualizar_jogos, daemon=True, name="detectar-jogos").start()
     if not args.sem_navegador:
         threading.Timer(1.0, webbrowser.open, args=(url,)).start()
     logging.getLogger("callgaming").info("painel em %s", url)

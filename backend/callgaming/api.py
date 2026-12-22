@@ -20,6 +20,7 @@ import secrets
 import sys
 import threading
 from collections.abc import Callable
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -29,8 +30,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from callgaming import __version__, dados, jogo, navegador
-from callgaming.config import SEGREDO_DISCORD, SEGREDO_SMTP, Armazem, Config
+from callgaming import __version__, dados, detectar, jogo, navegador
+from callgaming.config import SEGREDO_DISCORD, SEGREDO_SMTP, Armazem, Config, JogoDetectado
 from callgaming.envios import enviar_discord, enviar_email, testar_discord, testar_email
 from callgaming.i18n import idioma_atual, normalizar, t
 
@@ -160,6 +161,7 @@ def criar_app(
     desinstalar: Callable[[bool], None] = dados.agendar_desinstalacao,
     eh_executavel: Callable[[], bool] = dados.eh_executavel,
     desligar_depois: Callable[[Callable[[], None]], None] | None = None,
+    detectar_jogos: Callable[[], list[detectar.JogoEncontrado]] = detectar.detectar,
     web: Path | None | bool = True,
 ) -> FastAPI:
     armazem = armazem or Armazem()
@@ -173,6 +175,7 @@ def criar_app(
                   openapi_url=None)
     app.state.token = token
     app.state.desligar = None  # preenchido por app.py
+    busca_jogos = threading.Lock()
 
     @app.exception_handler(RequestValidationError)
     async def erro_validacao(request: Request, exc: RequestValidationError):
@@ -221,6 +224,26 @@ def criar_app(
                      "login_aberto": navegador.login_aberto()},
         }
 
+    def atualizar_jogos() -> bool:
+        """Procura os jogos do PC e guarda no config. False se já tinha uma busca rodando."""
+        if not busca_jogos.acquire(blocking=False):
+            return False
+        try:
+            achados = [JogoDetectado(nome=j.nome, caminho=j.caminho, args=j.args, origem=j.origem)
+                       for j in detectar_jogos()]
+            quando = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            armazem.atualizar(lambda cfg: cfg.model_copy(
+                update={"jogos_detectados": achados, "jogos_detectados_em": quando}))
+            log.info("jogos encontrados no PC: %d", len(achados))
+            return True
+        except Exception:
+            log.exception("falhou ao procurar os jogos do PC")
+            return False
+        finally:
+            busca_jogos.release()
+
+    app.state.atualizar_jogos = atualizar_jogos  # app.py chama ao abrir
+
     @app.get("/api/sessao")
     def sessao() -> dict:
         # Outro site até consegue chamar, mas não consegue LER a resposta (sem CORS),
@@ -233,8 +256,17 @@ def criar_app(
 
     @app.put("/api/config")
     def salvar_config(cfg: Config) -> dict:
-        antes = armazem.carregar()
-        armazem.salvar(cfg.lembrar_jogo().trocar_padroes(antes.idioma))
+        # a lista de jogos detectados é do backend: o painel pode ter uma cópia antiga
+        armazem.atualizar(lambda antes: cfg.model_copy(update={
+            "jogos_detectados": antes.jogos_detectados,
+            "jogos_detectados_em": antes.jogos_detectados_em,
+        }).lembrar_jogo().trocar_padroes(antes.idioma))
+        return config_publica()
+
+    @app.post("/api/jogos/detectar")
+    def procurar_jogos() -> dict:
+        if not atualizar_jogos():
+            raise HTTPException(409, t("busca_jogos_falhou"))
         return config_publica()
 
     @app.put("/api/segredos")
