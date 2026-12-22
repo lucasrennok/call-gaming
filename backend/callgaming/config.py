@@ -167,7 +167,13 @@ class JogoSalvo(BaseModel):
 
 class JogoDetectado(JogoSalvo):
     """Jogo achado no PC pela busca automática (ver ``detectar.py``)."""
-    origem: Literal["steam", "epic", "riot", "gog"] = "steam"
+    origem: Literal["steam", "epic", "riot", "gog", "ubisoft", "battlenet", "ea"] = "steam"
+    pasta: str = Field("", max_length=500)  # pasta de instalação (pra ver se já está aberto)
+
+    @field_validator("pasta")
+    @classmethod
+    def _pasta(cls, v: str) -> str:
+        return _sem_quebra(v.strip())
 
 
 class Config(BaseModel):
@@ -180,6 +186,9 @@ class Config(BaseModel):
     # preenchidos só pelo backend (busca automática); o que vem do painel é ignorado
     jogos_detectados: list[JogoDetectado] = Field(default_factory=list, max_length=200)
     jogos_detectados_em: str = Field("", max_length=40)
+    jogos_detectados_origens: list[str] = Field(default_factory=list, max_length=20)
+    iniciar_com_windows: bool = False
+    verificar_atualizacoes: bool = True
     plataformas: Plataformas = Plataformas()
     email: EmailCfg = EmailCfg()
     contatos: list[Contato] = Field(default_factory=list, max_length=200)

@@ -63,7 +63,7 @@ def test_so_jogar_nao_envia(cliente, falsos):
 def test_jogo_com_erro_ainda_chama(cliente, falsos):
     falsos.erro_jogo = ErroJogo("configure o jogo")
     r = cliente.post("/api/jogar", json={"chamar": True}).json()
-    assert r["jogo"] == {"ok": False, "erro": "configure o jogo"}
+    assert r["jogo"] == {"ok": False, "erro": "configure o jogo", "ja_aberto": False}
     assert len(falsos.envios) == 1
 
 
@@ -185,4 +185,132 @@ def test_estado_inicial_atualiza_jogos(app, falsos, armazem):
 
     falsos.detectados = [JogoEncontrado("CS2", "steam://rungameid/730", "", "steam")]
     assert app.state.atualizar_jogos() is True
+    assert armazem.carregar().jogos_detectados_origens == falsos.origens
     assert [j.nome for j in armazem.carregar().jogos_detectados] == ["CS2"]
+
+
+# ------------------------------------------------------- automações
+
+def test_jogo_ja_aberto_nao_abre_de_novo_mas_chama(cliente, falsos):
+    cfg = cliente.get("/api/config").json()["config"]
+    cfg["jogo"] = "C:/Jogos/Jogo.exe"
+    cliente.put("/api/config", json=cfg)
+    falsos.abertos.add("C:/Jogos/Jogo.exe")
+    r = cliente.post("/api/jogar", json={"chamar": True}).json()
+    assert r["jogo"] == {"ok": True, "erro": "", "ja_aberto": True}
+    assert falsos.jogos == [] and len(falsos.envios) == 1
+
+
+def test_jogo_aberto_pela_pasta_da_busca(cliente, falsos):
+    from callgaming.detectar import JogoEncontrado
+
+    falsos.detectados = [JogoEncontrado("CS2", "steam://rungameid/730", "", "steam", "D:/Steam/common/CS2")]
+    cfg = cliente.post("/api/jogos/detectar").json()["config"]
+    cfg["jogo"] = "steam://rungameid/730"
+    cliente.put("/api/config", json=cfg)
+    falsos.abertos.add("D:/Steam/common/CS2")
+    assert cliente.post("/api/jogar", json={"chamar": False}).json()["jogo"]["ja_aberto"] is True
+
+
+def test_config_mostra_jogos_sumidos(cliente, falsos):
+    from callgaming.detectar import JogoEncontrado
+
+    falsos.detectados = [JogoEncontrado("CS2", "steam://rungameid/730", "", "steam")]
+    cfg = cliente.post("/api/jogos/detectar").json()["config"]
+    cfg["jogo"], cfg["jogos_recentes"] = "steam://rungameid/730", [{"caminho": "steam://rungameid/570"}]
+    info = cliente.put("/api/config", json=cfg).json()["info"]
+    assert info["jogos_sumidos"] == ["steam://rungameid/570|"]
+
+
+def test_iniciar_com_windows_segue_a_opcao(cliente, falsos, monkeypatch):
+    from pathlib import Path
+
+    monkeypatch.setattr("callgaming.sistema.suporta_inicio", lambda exe: exe is not None)
+    falsos.exe = Path("C:/Jogos/callGaming.exe")
+    cfg = cliente.get("/api/config").json()
+    assert cfg["info"]["suporta_inicio"] is True and cfg["info"]["inicio_windows"] is False
+    cfg["config"]["iniciar_com_windows"] = True
+    d = cliente.put("/api/config", json=cfg["config"]).json()
+    assert d["info"]["inicio_windows"] is True
+    assert falsos.registro["callGaming"].endswith("--sem-navegador")
+    cfg = d["config"]
+    cfg["iniciar_com_windows"] = False
+    assert cliente.put("/api/config", json=cfg).json()["info"]["inicio_windows"] is False
+    assert "callGaming" not in falsos.registro
+
+
+def test_ao_abrir_corrige_o_registro(app, falsos, armazem, monkeypatch):
+    from pathlib import Path
+
+    monkeypatch.setattr("callgaming.sistema.suporta_inicio", lambda exe: exe is not None)
+    falsos.exe = Path("C:/Jogos/callGaming.exe")
+    falsos.registro["callGaming"] = '"C:/velho/callGaming.exe" --sem-navegador'  # opção desligada
+    app.state.ao_iniciar()
+    assert "callGaming" not in falsos.registro
+
+
+def test_rodando_como_codigo_nao_mexe_no_registro(cliente, falsos):
+    cfg = cliente.get("/api/config").json()
+    assert cfg["info"]["suporta_inicio"] is False
+    cfg["config"]["iniciar_com_windows"] = True
+    cliente.put("/api/config", json=cfg["config"])
+    assert falsos.registro == {}
+
+
+def test_atalho_so_no_exe(cliente, falsos, monkeypatch):
+    from pathlib import Path
+
+    assert cliente.post("/api/atalho").status_code == 409
+    monkeypatch.setattr("callgaming.sistema.suporta_inicio", lambda exe: exe is not None)
+    falsos.exe = Path("C:/Jogos/callGaming.exe")
+    r = cliente.post("/api/atalho").json()
+    assert r["ok"] is True and falsos.atalhos == [falsos.exe]
+
+
+def test_verificacao_usa_cache_e_forca(cliente, falsos):
+    cfg = cliente.get("/api/config").json()["config"]
+    cfg["plataformas"]["discord"] = True
+    cliente.put("/api/config", json=cfg)
+    cliente.put("/api/segredos", json={"discord_bot_token": "abc"})
+    falsos.bot_ok = False
+    r = cliente.get("/api/verificacao").json()
+    assert ("discord", "token_recusado") in {(p["area"], p["codigo"]) for p in r["problemas"]}
+    falsos.bot_ok = True
+    assert cliente.get("/api/verificacao").json() == r  # nada mudou: usa a última
+    r2 = cliente.post("/api/verificacao", json={"forcar": True}).json()
+    assert ("discord", "token_recusado") not in {(p["area"], p["codigo"]) for p in r2["problemas"]}
+
+
+def test_versao_nova_aparece_no_info(app, cliente, falsos):
+    url = "https://github.com/lucasrennok/call-gaming/releases/tag/v9.0.0"
+    falsos.versao_github = {"disponivel": True, "versao": "9.0.0", "url": url}
+    app.state.ao_iniciar()
+    assert cliente.get("/api/config").json()["info"]["atualizacao"]["url"] == url
+
+
+def test_sem_aviso_de_versao_quando_desligado(app, cliente, falsos, armazem):
+    cfg = armazem.carregar().model_copy(update={"verificar_atualizacoes": False})
+    armazem.salvar(cfg)
+    falsos.versao_github = {"disponivel": True, "versao": "9.0.0", "url": "x"}
+    app.state.ao_iniciar()
+    assert cliente.get("/api/config").json()["info"]["atualizacao"] is None
+
+
+def test_desinstalar_tira_do_iniciar_com_windows(armazem, falsos, monkeypatch):
+    from pathlib import Path
+
+    from conftest import RegistroFalso
+    from fastapi.testclient import TestClient
+
+    from callgaming.api import criar_app
+
+    monkeypatch.setattr("callgaming.sistema.suporta_inicio", lambda exe: exe is not None)
+    falsos.registro["callGaming"] = '"C:/Jogos/callGaming.exe" --sem-navegador'
+    app = criar_app(armazem, web=False, desinstalar=lambda apagar: None, eh_executavel=lambda: True,
+                    caminho_exe=lambda: Path("C:/Jogos/callGaming.exe"),
+                    registro_inicio=RegistroFalso(falsos),
+                    desligar_depois=lambda d: None)
+    c = TestClient(app, base_url="http://127.0.0.1:8765")
+    c.headers["X-Token"] = c.get("/api/sessao").json()["token"]
+    assert c.post("/api/desinstalar", json={"confirmar": True}).status_code == 200
+    assert falsos.registro == {}

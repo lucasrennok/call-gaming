@@ -17,8 +17,10 @@ import logging
 import mimetypes
 import os
 import secrets
+import subprocess  # nosec B404 - só o tipo de erro do atalho
 import sys
 import threading
+import time
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
@@ -30,7 +32,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from callgaming import __version__, dados, detectar, jogo, navegador
+from callgaming import __version__, atualizacao, dados, detectar, jogo, navegador, sistema, verificacao
 from callgaming.config import SEGREDO_DISCORD, SEGREDO_SMTP, Armazem, Config, JogoDetectado
 from callgaming.envios import enviar_discord, enviar_email, testar_discord, testar_email
 from callgaming.i18n import idioma_atual, normalizar, t
@@ -128,6 +130,10 @@ class PedidoApagar(BaseModel):
     confirmar: bool = False
 
 
+class PedidoVerificar(BaseModel):
+    forcar: bool = True
+
+
 class PedidoDesinstalar(BaseModel):
     confirmar: bool = False
     apagar_dados: bool = False
@@ -161,7 +167,12 @@ def criar_app(
     desinstalar: Callable[[bool], None] = dados.agendar_desinstalacao,
     eh_executavel: Callable[[], bool] = dados.eh_executavel,
     desligar_depois: Callable[[Callable[[], None]], None] | None = None,
-    detectar_jogos: Callable[[], list[detectar.JogoEncontrado]] = detectar.detectar,
+    detectar_jogos: Callable[[], detectar.Deteccao] = detectar.detectar,
+    jogo_aberto: Callable[[str, str], bool] = sistema.jogo_aberto,
+    registro_inicio: sistema.RegistroRun | None = None,
+    caminho_exe: Callable[[], Path | None] = dados.caminho_executavel,
+    criar_atalho: Callable[[Path], str] = sistema.criar_atalho,
+    ver_atualizacao: Callable[[str], dict] = atualizacao.verificar,
     web: Path | None | bool = True,
 ) -> FastAPI:
     armazem = armazem or Armazem()
@@ -176,6 +187,28 @@ def criar_app(
     app.state.token = token
     app.state.desligar = None  # preenchido por app.py
     busca_jogos = threading.Lock()
+    trava_verificacao = threading.Lock()
+    registro = registro_inicio or sistema.RegistroRun()
+    app.state.atualizacao = None   # {"disponivel", "versao", "url"} depois de olhar o GitHub
+    app.state.verificacao = None   # (assinatura, resultado)
+    testes = verificacao.Testes(testar_bot=testar_bot, testar_smtp=testar_smtp, sessao_salva=sessao_salva)
+
+    def exe_com_inicio() -> Path | None:
+        """O .exe, se der pra iniciar com o Windows (só no executável e no Windows)."""
+        exe = caminho_exe() if eh_executavel() else None
+        return exe if sistema.suporta_inicio(exe) else None
+
+    def inicio_ativo() -> bool:
+        try:
+            return sistema.inicio_ativo(registro, exe_com_inicio())
+        except OSError:
+            return False
+
+    def aplicar_inicio(cfg: Config) -> None:
+        try:
+            sistema.aplicar_inicio(cfg.iniciar_com_windows, registro, exe_com_inicio())
+        except OSError:
+            log.exception("não consegui mudar o iniciar com o Windows")
 
     @app.exception_handler(RequestValidationError)
     async def erro_validacao(request: Request, exc: RequestValidationError):
@@ -221,7 +254,11 @@ def criar_app(
                      "sessao_navegador": sessao_salva(cfg),
                      "executavel": eh_executavel(),
                      "caminho_exe": str(dados.caminho_executavel() or ""),
-                     "login_aberto": navegador.login_aberto()},
+                     "login_aberto": navegador.login_aberto(),
+                     "jogos_sumidos": verificacao.jogos_sumidos(cfg),
+                     "suporta_inicio": exe_com_inicio() is not None,
+                     "inicio_windows": inicio_ativo(),
+                     "atualizacao": app.state.atualizacao},
         }
 
     def atualizar_jogos() -> bool:
@@ -229,11 +266,13 @@ def criar_app(
         if not busca_jogos.acquire(blocking=False):
             return False
         try:
-            achados = [JogoDetectado(nome=j.nome, caminho=j.caminho, args=j.args, origem=j.origem)
-                       for j in detectar_jogos()]
+            busca = detectar_jogos()
+            achados = [JogoDetectado(nome=j.nome, caminho=j.caminho, args=j.args, origem=j.origem,
+                                     pasta=j.pasta) for j in busca.jogos]
             quando = datetime.now(timezone.utc).isoformat(timespec="seconds")
-            armazem.atualizar(lambda cfg: cfg.model_copy(
-                update={"jogos_detectados": achados, "jogos_detectados_em": quando}))
+            armazem.atualizar(lambda cfg: cfg.model_copy(update={
+                "jogos_detectados": achados, "jogos_detectados_em": quando,
+                "jogos_detectados_origens": list(busca.origens)}))
             log.info("jogos encontrados no PC: %d", len(achados))
             return True
         except Exception:
@@ -242,7 +281,37 @@ def criar_app(
         finally:
             busca_jogos.release()
 
-    app.state.atualizar_jogos = atualizar_jogos  # app.py chama ao abrir
+    app.state.atualizar_jogos = atualizar_jogos
+
+    def rodar_verificacao(forcar: bool = False) -> dict:
+        """Roda (ou devolve a última, se nada mudou nos últimos 10 min) a verificação."""
+        with trava_verificacao:
+            cfg, seg = armazem.carregar(), armazem.segredos()
+            marca = verificacao.assinatura(cfg, seg, sessao_salva(cfg))
+            antes = app.state.verificacao
+            if not forcar and antes and antes[0] == marca and time.time() - antes[1]["em"] < 600:
+                return antes[1]
+            resultado = verificacao.verificar(cfg, seg, testes)
+            app.state.verificacao = (marca, resultado)
+            return resultado
+
+    def olhar_atualizacao() -> None:
+        if armazem.carregar().verificar_atualizacoes:
+            app.state.atualizacao = ver_atualizacao(__version__)
+        else:
+            app.state.atualizacao = None
+
+    def ao_iniciar() -> None:
+        """Tarefas de quando o app abre (em segundo plano)."""
+        for nome, tarefa in (("inicio", lambda: aplicar_inicio(armazem.carregar())),
+                             ("jogos", atualizar_jogos), ("verificacao", rodar_verificacao),
+                             ("atualizacao", olhar_atualizacao)):
+            try:
+                tarefa()
+            except Exception:
+                log.exception("falhou ao abrir: %s", nome)
+
+    app.state.ao_iniciar = ao_iniciar  # app.py chama numa thread
 
     @app.get("/api/sessao")
     def sessao() -> dict:
@@ -257,11 +326,35 @@ def criar_app(
     @app.put("/api/config")
     def salvar_config(cfg: Config) -> dict:
         # a lista de jogos detectados é do backend: o painel pode ter uma cópia antiga
-        armazem.atualizar(lambda antes: cfg.model_copy(update={
+        antigo = armazem.carregar()
+        novo = armazem.atualizar(lambda antes: cfg.model_copy(update={
             "jogos_detectados": antes.jogos_detectados,
             "jogos_detectados_em": antes.jogos_detectados_em,
+            "jogos_detectados_origens": antes.jogos_detectados_origens,
         }).lembrar_jogo().trocar_padroes(antes.idioma))
+        aplicar_inicio(novo)
+        if novo.verificar_atualizacoes != antigo.verificar_atualizacoes:
+            threading.Thread(target=olhar_atualizacao, daemon=True).start()
         return config_publica()
+
+    @app.get("/api/verificacao")
+    def ler_verificacao() -> dict:
+        return rodar_verificacao()
+
+    @app.post("/api/verificacao")
+    def verificar_agora(pedido: PedidoVerificar) -> dict:
+        return rodar_verificacao(forcar=pedido.forcar)
+
+    @app.post("/api/atalho")
+    def atalho() -> dict:
+        exe = exe_com_inicio()  # atalho também só no .exe, no Windows
+        if exe is None:
+            raise HTTPException(409, t("so_no_exe"))
+        try:
+            return {"ok": True, "caminho": criar_atalho(exe)}
+        except (OSError, RuntimeError, subprocess.SubprocessError) as e:
+            log.exception("falhou ao criar o atalho")
+            raise HTTPException(500, t("atalho_falhou", erro=str(e)[:200])) from None
 
     @app.post("/api/jogos/detectar")
     def procurar_jogos() -> dict:
@@ -289,14 +382,17 @@ def criar_app(
     @app.post("/api/jogar")
     def jogar(pedido: PedidoJogar) -> dict:
         cfg = armazem.carregar()
-        resposta: dict = {"jogo": {"ok": True, "erro": ""}, "resultados": []}
+        resposta: dict = {"jogo": {"ok": True, "erro": "", "ja_aberto": False}, "resultados": []}
         try:
-            abrir_jogo(cfg.jogo, cfg.jogo_args)
+            if cfg.jogo and jogo_aberto(cfg.jogo, verificacao.pasta_do_jogo(cfg)):
+                resposta["jogo"]["ja_aberto"] = True  # não abre de novo, só chama a galera
+            else:
+                abrir_jogo(cfg.jogo, cfg.jogo_args)
         except jogo.ErroJogo as e:
-            resposta["jogo"] = {"ok": False, "erro": str(e)}
+            resposta["jogo"] = {"ok": False, "erro": str(e), "ja_aberto": False}
         except OSError as e:
             log.exception("falhou ao abrir o jogo")
-            resposta["jogo"] = {"ok": False, "erro": t("jogo_nao_abriu", erro=e)}
+            resposta["jogo"] = {"ok": False, "erro": t("jogo_nao_abriu", erro=e), "ja_aberto": False}
         if pedido.chamar:
             resposta["resultados"] = enviar(cfg, armazem.segredos())
         return resposta
@@ -335,6 +431,10 @@ def criar_app(
             raise HTTPException(422, t("falta_confirmar"))
         if not eh_executavel():
             raise HTTPException(409, t("so_no_exe"))
+        try:
+            sistema.aplicar_inicio(False, registro, exe_com_inicio())  # não deixa nada no registro
+        except OSError:
+            log.exception("não consegui tirar o callGaming do iniciar com o Windows")
         try:
             with navegador.reservar_perfil():
                 desinstalar(pedido.apagar_dados)
