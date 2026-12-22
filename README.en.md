@@ -24,7 +24,7 @@ To quit, use **Close app** in the panel.
 
 ### What you can set up
 
-- **Game:** path, arguments and a name. Your last 10 games stay saved and you can switch between them on the home screen.
+- **Game:** the app finds the games installed through **Steam**, **Epic Games**, **Riot** (VALORANT, LoL…) and **GOG** every time it opens; just pick one from the list. You can still enter a path and arguments by hand. Your last 10 games stay saved and you can switch between them on the home screen.
 - **Messages:** one per line, a random one for each person. They support `{nome}` (contact name), `{jogo}` (game) and `{hora}` (time), with a preview.
 - **Delay between messages:** a pause between people (0 to 30 s).
 - **Connection tests:** check your Discord token (shows the bot name) and your email login without sending anything.
@@ -37,7 +37,7 @@ Everything stays **only on your computer**, in `%LOCALAPPDATA%\callGaming` (on W
 
 | What | File/folder | Contains |
 |---|---|---|
-| Settings | `config.json` | game, recent games, contacts, messages, language |
+| Settings | `config.json` | game, recent games, games found on the PC, contacts, messages, language |
 | Passwords and tokens | `.env` | bot token and email password (**never** sent back to the browser, never goes to git) |
 | Browser session | `perfil_navegador/` | WhatsApp/Instagram login, cookies, history and cache |
 | Error logs | `callgaming.log` | errors, to help track down problems |
@@ -167,7 +167,7 @@ cd frontend && npm run typecheck && npm test
 - listens only on `127.0.0.1`;
 - rejects a `Host` other than its own address (DNS rebinding) and an `Origin` from another site (CSRF);
 - every route requires an `X-Token` generated on each run, and no CORS is allowed;
-- validates all input (Instagram links only from `instagram.com/direct`, no line breaks in email headers or in `.env`, game only `.exe`/shortcut/`steam://`/Epic);
+- validates all input (Instagram links only from `instagram.com/direct`, no line breaks in email headers or in `.env`, game only `.exe`/shortcut/`steam://`/Epic; game detection only **reads** the launchers' manifests, treats their content as untrusted and nothing leaves the PC);
 - secrets live in the data folder's `.env` and the API only tells whether they exist (validation errors don't echo the input either);
 - no public `/docs`, with CSP, `X-Frame-Options` and `nosniff` headers.
 
@@ -176,7 +176,7 @@ cd frontend && npm run typecheck && npm test
 ```
 backend/
   callgaming/   api.py (routes and protections) · app.py (startup) · config.py (config.json + .env)
-                envios.py (Discord, email) · navegador.py (WhatsApp, Instagram) · jogo.py · i18n.py · dados.py (delete/uninstall)
+                envios.py (Discord, email) · navegador.py (WhatsApp, Instagram) · jogo.py · detectar.py (game detection) · i18n.py · dados.py (delete/uninstall)
   tests/
 frontend/
   src/          App.tsx · api.ts · i18n.tsx (pt/en texts) · validar.ts · componentes/

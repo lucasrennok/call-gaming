@@ -24,7 +24,7 @@ Pra fechar, use **Fechar app** no painel.
 
 ### O que dá pra configurar
 
-- **Jogo:** caminho, argumentos e um nome. Os últimos 10 jogos usados ficam salvos e dá pra trocar direto na tela inicial.
+- **Jogo:** o app acha sozinho os jogos instalados na **Steam**, **Epic Games**, **Riot** (VALORANT, LoL…) e **GOG** toda vez que abre; é só escolher na lista. Também dá pra colocar caminho e argumentos na mão. Os últimos 10 jogos usados ficam salvos e dá pra trocar direto na tela inicial.
 - **Mensagens:** uma por linha, sorteadas pra cada pessoa. Aceitam `{nome}` (nome do contato), `{jogo}` e `{hora}`, com prévia.
 - **Intervalo entre mensagens:** pausa entre uma pessoa e outra (0 a 30 s).
 - **Testes de conexão:** botão pra conferir o token do Discord (mostra o nome do bot) e o login do email, sem mandar nada.
@@ -37,7 +37,7 @@ Tudo fica **só no seu computador**, em `%LOCALAPPDATA%\callGaming` (no Windows,
 
 | O quê | Arquivo/pasta | Tem |
 |---|---|---|
-| Configurações | `config.json` | jogo, jogos recentes, contatos, mensagens, idioma |
+| Configurações | `config.json` | jogo, jogos recentes, jogos encontrados no PC, contatos, mensagens, idioma |
 | Senhas e tokens | `.env` | token do bot e senha do email (**nunca** volta pro navegador, nunca vai pro git) |
 | Sessão do navegador | `perfil_navegador/` | login do WhatsApp/Instagram, cookies, histórico e cache |
 | Registros de erro | `callgaming.log` | erros, pra ajudar a achar problemas |
@@ -167,7 +167,7 @@ cd frontend && npm run typecheck && npm test
 - escuta só em `127.0.0.1`;
 - recusa `Host` diferente do próprio endereço (DNS rebinding) e `Origin` de outro site (CSRF);
 - toda rota exige um `X-Token` gerado a cada execução e não há CORS liberado;
-- valida tudo que entra (links do Instagram só de `instagram.com/direct`, nada de quebra de linha em cabeçalho de email ou no `.env`, jogo só `.exe`/atalho/`steam://`/Epic);
+- valida tudo que entra (links do Instagram só de `instagram.com/direct`, nada de quebra de linha em cabeçalho de email ou no `.env`, jogo só `.exe`/atalho/`steam://`/Epic; a busca de jogos só **lê** os manifestos dos lançadores, trata o conteúdo como não confiável e nada sai do PC);
 - segredos ficam no `.env` da pasta de dados e a API só informa se existem;
 - sem `/docs` público, com cabeçalhos CSP, `X-Frame-Options` e `nosniff`.
 
@@ -176,7 +176,7 @@ cd frontend && npm run typecheck && npm test
 ```
 backend/
   callgaming/   api.py (rotas e proteções) · app.py (inicia) · config.py (config.json + .env)
-                envios.py (Discord, email) · navegador.py (WhatsApp, Instagram) · jogo.py · i18n.py · dados.py (apagar/desinstalar)
+                envios.py (Discord, email) · navegador.py (WhatsApp, Instagram) · jogo.py · detectar.py (busca de jogos) · i18n.py · dados.py (apagar/desinstalar)
   tests/
 frontend/
   src/          App.tsx · api.ts · i18n.tsx (textos pt/en) · validar.ts · componentes/
