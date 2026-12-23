@@ -401,16 +401,22 @@ def criar_app(
     def testar_bot_discord() -> dict:
         try:
             return {"ok": True, "bot": testar_bot(armazem.segredos()[SEGREDO_DISCORD])}
-        except Exception as e:
+        except RuntimeError as e:  # mensagens nossas, já traduzidas
             return {"ok": False, "erro": str(e)[:300]}
+        except Exception:
+            log.exception("falhou ao testar o bot do Discord")
+            return {"ok": False, "erro": t("teste_falhou")}
 
     @app.post("/api/testar/email")
     def testar_conexao_email() -> dict:
         try:
             testar_smtp(armazem.carregar(), armazem.segredos()[SEGREDO_SMTP])
             return {"ok": True}
-        except Exception as e:
+        except RuntimeError as e:  # mensagens nossas, já traduzidas
             return {"ok": False, "erro": str(e)[:300]}
+        except Exception:
+            log.exception("falhou ao testar o email")
+            return {"ok": False, "erro": t("teste_falhou")}
 
     @app.post("/api/dados/apagar")
     def apagar_dados(pedido: PedidoApagar) -> dict:
