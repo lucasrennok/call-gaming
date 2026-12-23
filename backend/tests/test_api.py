@@ -120,6 +120,23 @@ def test_testar_discord_e_email(armazem, falsos):
     assert c.post("/api/testar/email").json() == {"ok": True}
 
 
+def test_testar_nao_mostra_erro_inesperado(armazem, falsos):
+    from fastapi.testclient import TestClient
+
+    from callgaming.api import criar_app
+
+    def quebra(*_):
+        raise ValueError("detalhe interno C:/caminho/secreto")
+
+    app = criar_app(armazem, web=False, testar_bot=quebra, testar_smtp=quebra, enviar=falsos.enviar)
+    c = TestClient(app, base_url="http://127.0.0.1:8765")
+    c.headers["X-Token"] = c.get("/api/sessao").json()["token"]
+    for rota in ("/api/testar/discord", "/api/testar/email"):
+        resposta = c.post(rota).json()
+        assert resposta["ok"] is False
+        assert "secreto" not in resposta["erro"]
+
+
 def test_javascript_com_tipo_certo_mesmo_com_registro_do_windows_errado(tmp_path, armazem):
     """No Windows o registro pode dizer que .js é text/plain; com nosniff a página quebra."""
     import mimetypes
