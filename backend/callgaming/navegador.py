@@ -1,4 +1,4 @@
-"""WhatsApp Web e Instagram por um navegador invisível (Playwright).
+"""WhatsApp Web e Instagram por um navegador em silêncio (Playwright).
 
 O login é feito uma vez numa janela normal; a sessão fica salva num perfil
 próprio na pasta de dados e é reaproveitada nos envios em segundo plano.
@@ -11,10 +11,11 @@ import os
 import subprocess  # nosec B404
 import threading
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from urllib.parse import quote
 
+from callgaming import silencioso
 from callgaming.config import Config, pasta_dados
 from callgaming.envios import Resultado, destinos, falhar_todos, pausa, sorteia, tentar
 from callgaming.i18n import t
@@ -86,7 +87,7 @@ def instalar_chromium() -> None:
                    timeout=600, **extra)
 
 
-def abrir_contexto(p, cfg: Config, headless: bool):
+def abrir_contexto(p, cfg: Config, headless: bool, mudo: bool = False):
     pasta = perfil(cfg)
     pasta.mkdir(parents=True, exist_ok=True)
     opcoes = dict(
@@ -95,7 +96,7 @@ def abrir_contexto(p, cfg: Config, headless: bool):
         viewport={"width": 1280, "height": 800},
         locale="pt-BR",
         ignore_default_args=["--enable-automation"],
-        args=ARGS_CHROMIUM,
+        args=[*ARGS_CHROMIUM, "--mute-audio"] if mudo else ARGS_CHROMIUM,
     )
     try:
         return p.chromium.launch_persistent_context(str(pasta), **opcoes)
@@ -105,6 +106,39 @@ def abrir_contexto(p, cfg: Config, headless: bool):
         log.info("Chromium não encontrado, instalando...")
         instalar_chromium()
         return p.chromium.launch_persistent_context(str(pasta), **opcoes)
+
+
+def _ligar(cfg: Config, headless: bool = False, escondido: bool = False):
+    """Liga o Playwright e abre o navegador. Escondido, os dois nascem fora da tela."""
+    from playwright.sync_api import sync_playwright
+
+    motor = sync_playwright()
+    with silencioso.area_invisivel() if escondido else nullcontext():
+        p = motor.__enter__()
+    try:
+        return motor, abrir_contexto(p, cfg, headless=headless, mudo=headless or escondido)
+    except BaseException:
+        motor.__exit__(None, None, None)
+        raise
+
+
+def _ligar_em_silencio(cfg: Config):
+    """Escondido no Windows. Se não der, ou em outro sistema, headless: nunca aparece na tela."""
+    if silencioso.WINDOWS:
+        try:
+            return _ligar(cfg, escondido=True)
+        except Exception:
+            log.warning("não deu pra esconder o navegador, usando o modo headless", exc_info=True)
+    return _ligar(cfg, headless=True)
+
+
+@contextmanager
+def navegador_do_envio(cfg: Config) -> Iterator:
+    motor, ctx = _ligar(cfg) if cfg.mostrar_navegador else _ligar_em_silencio(cfg)
+    try:
+        yield ctx
+    finally:
+        motor.__exit__(None, None, None)
 
 
 def _esperar(page, condicao_js: str, seletor: str, timeout: int) -> bool:
@@ -192,10 +226,7 @@ def enviar_navegador(cfg: Config, saida: list[Resultado]) -> None:
         falhar(t("envio_rodando"))
         return
     try:
-        from playwright.sync_api import sync_playwright
-
-        with sync_playwright() as p:
-            ctx = abrir_contexto(p, cfg, headless=not cfg.mostrar_navegador)
+        with navegador_do_envio(cfg) as ctx:
             page = ctx.pages[0] if ctx.pages else ctx.new_page()
             for i, (plat, c, fn) in enumerate(tarefas):
                 pausa(cfg, i)
