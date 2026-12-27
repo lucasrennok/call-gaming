@@ -10,8 +10,8 @@ Everything runs on your PC: a Python backend (FastAPI) sends the messages and a 
 |---|---|---|
 | Discord | DM from your own bot (official Discord API) | none: it's the official way |
 | Email | SMTP from your account (app password on Gmail) | none |
-| WhatsApp | WhatsApp Web in a hidden browser, using your session | low, unofficial |
-| Instagram | Direct in a hidden browser, using your session | medium: Instagram sometimes asks for verification |
+| WhatsApp | WhatsApp Web in a silent browser, using your session | low, unofficial |
+| Instagram | Direct in a silent browser, using your session | medium: Instagram sometimes asks for verification |
 
 ## Use it
 
@@ -32,6 +32,7 @@ To quit, use **Close app** in the panel.
 - **New version:** when it opens, it checks the latest GitHub Release and shows a notice with the link. It only tells you: it never downloads anything on its own. You can turn it off in **Settings → App**.
 - **Messages:** one per line, a random one for each person. They support `{nome}` (contact name), `{jogo}` (game) and `{hora}` (time), with a preview.
 - **Delay between messages:** a pause between people (0 to 30 s).
+- **Send silently** (on by default, in **Settings → WhatsApp & Instagram**): the browser works without showing up, without sound and without pulling you out of the game. On Windows it's the same Chromium used to log in, opened off-screen; if that fails, it uses headless mode. Turn it off to watch it send. Logging in always opens a window.
 - **Connection tests:** check your Discord token (shows the bot name) and your email login without sending anything.
 - **Language:** English or Portuguese (selector at the top). The first time, it follows your browser language.
 - The home screen shows what each platform still needs and takes you straight to where you fix it.
@@ -182,7 +183,7 @@ cd frontend && npm run typecheck && npm test
 ```
 backend/
   callgaming/   api.py (routes and protections) · app.py (startup) · config.py (config.json + .env)
-                envios.py (Discord, email) · navegador.py (WhatsApp, Instagram) · jogo.py · detectar.py (game detection) · verificacao.py (what's missing to play)
+                envios.py (Discord, email) · navegador.py (WhatsApp, Instagram) · silencioso.py (off-screen browser) · jogo.py · detectar.py (game detection) · verificacao.py (what's missing to play)
                 sistema.py (game already open, start with Windows, shortcut) · atualizacao.py (Releases)
                 i18n.py · dados.py (delete/uninstall)
   tests/

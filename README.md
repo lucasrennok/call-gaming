@@ -10,8 +10,8 @@ Tudo roda no seu PC: um backend em Python (FastAPI) faz os envios e um painel we
 |---|---|---|
 | Discord | DM por um bot oficial (API do Discord) | nenhum: é o jeito oficial |
 | Email | SMTP da sua conta (senha de app no Gmail) | nenhum |
-| WhatsApp | WhatsApp Web num navegador invisível, com a sua sessão | baixo, não oficial |
-| Instagram | Direct num navegador invisível, com a sua sessão | médio: o Instagram às vezes pede verificação |
+| WhatsApp | WhatsApp Web num navegador em silêncio, com a sua sessão | baixo, não oficial |
+| Instagram | Direct num navegador em silêncio, com a sua sessão | médio: o Instagram às vezes pede verificação |
 
 ## Usar
 
@@ -32,6 +32,7 @@ Pra fechar, use **Fechar app** no painel.
 - **Versão nova:** ao abrir, confere o último Release do GitHub e mostra um aviso com o link. Só avisa: nunca baixa nada sozinho. Dá pra desligar em **Configurações → App**.
 - **Mensagens:** uma por linha, sorteadas pra cada pessoa. Aceitam `{nome}` (nome do contato), `{jogo}` e `{hora}`, com prévia.
 - **Intervalo entre mensagens:** pausa entre uma pessoa e outra (0 a 30 s).
+- **Enviar em silêncio** (já vem ligado, em **Configurações → WhatsApp e Instagram**): o navegador trabalha sem aparecer, sem som e sem tirar você do jogo. No Windows é o mesmo Chromium do login, aberto numa área fora da tela; se não der, usa o modo headless. Desligue pra ver ele enviando. O login sempre abre uma janela.
 - **Testes de conexão:** botão pra conferir o token do Discord (mostra o nome do bot) e o login do email, sem mandar nada.
 - A tela inicial mostra o que falta pra cada plataforma funcionar e leva direto pra onde resolver.
 - **Idioma:** o painel funciona em português e inglês (seletor no topo). Na primeira vez ele usa o idioma do navegador.
@@ -182,7 +183,7 @@ cd frontend && npm run typecheck && npm test
 ```
 backend/
   callgaming/   api.py (rotas e proteções) · app.py (inicia) · config.py (config.json + .env)
-                envios.py (Discord, email) · navegador.py (WhatsApp, Instagram) · jogo.py · detectar.py (busca de jogos) · verificacao.py (o que falta pra jogar)
+                envios.py (Discord, email) · navegador.py (WhatsApp, Instagram) · silencioso.py (navegador fora da tela) · jogo.py · detectar.py (busca de jogos) · verificacao.py (o que falta pra jogar)
                 sistema.py (jogo aberto, iniciar com o Windows, atalho) · atualizacao.py (Releases)
                 i18n.py · dados.py (apagar/desinstalar)
   tests/
