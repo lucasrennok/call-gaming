@@ -392,6 +392,7 @@ details.avancado[open] summary { margin-bottom: 16px; }
   padding: 10px 12px; border: 1px solid var(--borda); border-radius: 12px; background: var(--card-2);
 }
 .opcoes-app { display: grid; gap: 16px; }
+.linha + .opcoes-app { margin-top: 16px; }
 .opcoes-app .dica { margin: 4px 0 0 30px; }
 @media (max-width: 640px) {
   .problemas li { grid-template-columns: 1fr auto; }

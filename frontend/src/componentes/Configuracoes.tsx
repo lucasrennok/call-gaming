@@ -460,14 +460,19 @@ export function Configuracoes({ dados, onDados, avisar, onSujo, onReiniciar, onE
           >
             {t.fazerLogin}
           </button>
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={cfg.mostrar_navegador}
-              onChange={(e) => mudar({ mostrar_navegador: e.target.checked })}
-            />
-            {t.mostrarNavegador}
-          </label>
+        </div>
+        <div className="opcoes-app">
+          <div>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={!cfg.mostrar_navegador}
+                onChange={(e) => mudar({ mostrar_navegador: !e.target.checked })}
+              />
+              {t.envioSilencioso}
+            </label>
+            <p className="dica">{t.envioSilenciosoDica}</p>
+          </div>
         </div>
       </Card>
 

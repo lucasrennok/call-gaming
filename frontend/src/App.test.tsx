@@ -110,6 +110,20 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("envio em silêncio", () => {
+  it("vem ligado e, desligado, manda mostrar o navegador", async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Configurações" }));
+    const caixa = (await screen.findByLabelText("Enviar em silêncio")) as HTMLInputElement;
+    expect(caixa.checked).toBe(true);
+    fireEvent.click(caixa);
+    fireEvent.click(screen.getByRole("button", { name: /^Salvar/ }));
+    await waitFor(() => expect(chamadas.some((c) => c.init?.method === "PUT")).toBe(true));
+    const salvo = chamadas.find((c) => c.init?.method === "PUT")!;
+    expect(JSON.parse(salvo.init!.body as string).mostrar_navegador).toBe(true);
+  });
+});
+
 describe("tela Jogar", () => {
   it("mostra o jogo e quantas mensagens vão sair", async () => {
     render(<App />);
